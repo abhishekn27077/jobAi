@@ -6,7 +6,7 @@ import { getJobs, updateJobStatus, getStats, getScanHistory, saveOrUpdateJob } f
 import { runJobDiscovery, runCareerOsJobSweep } from '../discovery/discoveryService.js';
 import { executeUnifiedSearch } from '../discovery/unifiedSearchService.js';
 import { getAllSources, resolveSource, generateAssistedSearchLinks, getSourceHealthReport } from '../discovery/sourceRegistry.js';
-import { importJobsFromInput } from '../discovery/jobImportService.js';
+import { importJobsFromInput, quickImportJob } from '../discovery/jobImportService.js';
 import { loadCandidateProfile } from '../profile/profileManager.js';
 import { exportTailoredDocumentsForJob, generateTailoredResume, generateTailoredCoverLetter } from '../resumes/resumeGenerator.js';
 import { launchFormAssistant } from '../automation/formAssistant.js';
@@ -18,8 +18,45 @@ import {
 } from '../automation/chromeProfileConfig.js';
 import { generateInterviewDossier, saveInterviewSession } from '../interview/prepService.js';
 import { generateReferralMessage } from '../networking/referralAssistant.js';
+import {
+  getStartupRadarOverview,
+  refreshStartupRadar,
+  generateStartupRadarExcel,
+  verifyStartupJob,
+  STARTUP_RADAR_XLSX,
+  STARTUP_RADAR_FILENAME
+} from '../startups/startupRadarService.js';
+import {
+  getLinkedInNetworkingOverview,
+  importPilotExcelToCareerOs,
+  runBengaluruResearch,
+  generateOutreachDraft,
+  suggestImprovedDraft,
+  normalizeExistingContacts,
+  addWorkingDaysIso,
+  scoreOutreachDraft,
+  CONTACT_STATUSES,
+  VERIFICATION_STATUSES
+} from '../networking/linkedinNetworkingService.js';
 import { verifyVaultJobs } from '../matcher/jobVerifier.js';
 import { exportVaultToCsv, exportVaultToJson } from '../tracker/vaultExporter.js';
+import {
+  generateDailyDigestExcel,
+  listDigestExports,
+  getSafeDigestFilePath
+} from '../tracker/dailyDigestExporter.js';
+import {
+  refreshMasterJobTracker,
+  syncMasterTrackerFromBuffer,
+  getMasterTrackerStatus,
+  getMasterTrackerPath,
+  MASTER_TRACKER_FILENAME
+} from '../tracker/masterTrackerService.js';
+import {
+  generateMyJobShortlist,
+  getShortlistPath,
+  SHORTLIST_FILENAME
+} from '../tracker/jobShortlistService.js';
 import { evaluateCandidateAnswer } from '../interview/mockSimulator.js';
 import { extractJdRequirements } from '../resumes/jdAnalyzer.js';
 import { calculateAtsScore } from '../resumes/atsScorer.js';
@@ -46,7 +83,12 @@ import {
   updateContactOutreachStatus,
   createOutreachDraft,
   getOutreachDrafts,
-  updateOutreachDraft
+  updateOutreachDraft,
+  generateJobOutreachDraft,
+  markContactContacted,
+  updateContactDetails,
+  getCentralContactsDashboard,
+  runCareerOsContactDiscoverySweep
 } from '../intelligence/recruiterDiscoveryService.js';
 import {
   createAgentTask,
@@ -86,7 +128,7 @@ import {
 } from '../automation/batchSessionManager.js';
 import { checkResumeAtsQuality } from '../resumes/atsQualityChecker.js';
 import { saveScreeningAnswerOverride, getScreeningAnswersVault } from '../automation/screeningEngine.js';
-import { getApplications, getApplicationByJobId, updateApplicationStatus as updateAppStatus, undoSubmittedApplication, getPortalSupportMatrix, checkDuplicateApplication } from '../tracker/applicationTracker.js';
+import { getApplications, getApplicationByJobId, updateApplicationStatus as updateAppStatus, undoSubmittedApplication, getPortalSupportMatrix, checkDuplicateApplication, getApplicationReportSummary, saveJobJdSnapshot, getJobJdSnapshot } from '../tracker/applicationTracker.js';
 import { getGoogleAuthUrl, disconnectAccount, getOAuthStatus, exchangeCodeForTokens } from '../email/googleOAuthClient.js';
 import { generateCommunicationDraft, saveDraftToVault, approveAndPublishDraft } from '../email/communicationAssistant.js';
 import { syncRecruiterEmails } from '../email/emailSyncService.js';
@@ -437,12 +479,17 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
             keywords: keywordsParam ? keywordsParam.split(',').map(s => s.trim()) : [],
             excludedKeywords: excludedParam ? excludedParam.split(',').map(s => s.trim()) : [],
             fresherOnly: parsedUrl.searchParams.get('fresherOnly') === 'true',
+            strictFresher: parsedUrl.searchParams.get('strictFresher') === 'true',
             experience: parsedUrl.searchParams.get('experience') || 'any',
             datePosted: parsedUrl.searchParams.get('datePosted') || 'all',
+            companySize: parsedUrl.searchParams.get('companySize') || 'all',
+            needsVerification: parsedUrl.searchParams.get('needsVerification') || 'all',
+            sourceQuality: parsedUrl.searchParams.get('sourceQuality') || 'all',
             workMode: parsedUrl.searchParams.get('workMode') || 'all',
             employmentType: parsedUrl.searchParams.get('employmentType') || 'all',
             salary: parsedUrl.searchParams.get('salary') || 'any',
             degree: parsedUrl.searchParams.get('degree') || 'all',
+            category: parsedUrl.searchParams.get('category') || 'all',
             source: parsedUrl.searchParams.get('source') || 'all',
             minScore: parseInt(parsedUrl.searchParams.get('minScore') || '0', 10),
             eligibility: parsedUrl.searchParams.get('eligibility') || 'all',
@@ -498,6 +545,20 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
         });
       } catch (e) {
         sendJson(500, { error: e.message });
+      }
+      return;
+    }
+
+    // POST /api/jobs/quick-import (Phase 25 Universal Quick Import: URL / Paste JD / Manual)
+    if (pathname === '/api/jobs/quick-import' && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+
+      try {
+        const result = await quickImportJob(body || {});
+        sendJson(200, result);
+      } catch (e) {
+        sendJson(400, { error: e.message });
       }
       return;
     }
@@ -560,7 +621,9 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
         const result = await runCareerOsJobSweep({
           customQuery: body?.query || null,
           queries: Array.isArray(body?.queries) ? body.queries : null,
-          maxPerQuery: body?.maxPerQuery || 20
+          maxPerQuery: body?.maxPerQuery || 20,
+          includeBrowserPortals: Boolean(body?.includeBrowserPortals),
+          includeCareerBoards: Boolean(body?.includeCareerBoards)
         });
         sendJson(200, result);
       } catch (e) {
@@ -569,17 +632,23 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
       return;
     }
 
-    // POST /api/scan
+    // POST /api/scan (Unified pipeline shared with Daily & MCP)
     if (pathname === '/api/scan' && req.method === 'POST') {
       const body = await safeReadBody();
       if (body === null) return;
 
       try {
-        const result = await runJobDiscovery({
+        const result = await runCareerOsJobSweep({
           customQuery: body.query || null,
-          queries: Array.isArray(body.queries) ? body.queries : null
+          queries: Array.isArray(body.queries) ? body.queries : null,
+          includeBrowserPortals: Boolean(body.includeBrowserPortals),
+          includeCareerBoards: Boolean(body.includeCareerBoards)
         });
-        sendJson(200, result);
+        sendJson(200, {
+          ...result,
+          newJobsInserted: result.jobsImported || 0,
+          totalScannedThisRun: result.jobsDiscovered || 0
+        });
       } catch (e) {
         sendJson(500, { error: e.message });
       }
@@ -942,6 +1011,68 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
         const jobId = parseValidId(pathname.split('/')[3], 'Job ID');
         const app = getApplicationByJobId(jobId);
         sendJson(200, { success: true, application: app });
+      } catch (e) {
+        sendJson(400, { error: e.message });
+      }
+      return;
+    }
+
+    // GET /api/applications/report
+    if (pathname === '/api/applications/report' && req.method === 'GET') {
+      try {
+        const report = getApplicationReportSummary();
+        sendJson(200, report);
+      } catch (e) {
+        sendJson(500, { error: e.message });
+      }
+      return;
+    }
+
+    // GET /api/screening-answers
+    if (pathname === '/api/screening-answers' && req.method === 'GET') {
+      try {
+        const vault = getScreeningAnswersVault();
+        sendJson(200, { vault });
+      } catch (e) {
+        sendJson(500, { error: e.message });
+      }
+      return;
+    }
+
+    // POST /api/screening-answers
+    if (pathname === '/api/screening-answers' && req.method === 'POST') {
+      try {
+        const body = await parseBody(req);
+        const { questionKey, answerText } = body || {};
+        if (!questionKey || typeof answerText !== 'string') {
+          sendJson(400, { error: 'questionKey and answerText are required.' });
+          return;
+        }
+        saveScreeningAnswerOverride(questionKey, answerText);
+        sendJson(200, { success: true, vault: getScreeningAnswersVault() });
+      } catch (e) {
+        sendJson(400, { error: e.message });
+      }
+      return;
+    }
+
+    // GET/POST /api/jobs/:id/snapshot
+    const jobSnapshotMatch = pathname.match(/^\/api\/jobs\/(\d+)\/snapshot$/);
+    if (jobSnapshotMatch && (req.method === 'GET' || req.method === 'POST')) {
+      try {
+        const jobId = parseInt(jobSnapshotMatch[1], 10);
+        if (req.method === 'POST') {
+          const body = await parseBody(req).catch(() => ({}));
+          const snapshot = saveJobJdSnapshot(jobId, { force: Boolean(body?.force) });
+          sendJson(200, { success: true, snapshot });
+        } else {
+          const snapshot = getJobJdSnapshot(jobId);
+          if (!snapshot) {
+            sendJson(404, { error: 'Job not found' });
+            return;
+          }
+          sendJson(200, { snapshot });
+        }
       } catch (e) {
         sendJson(400, { error: e.message });
       }
@@ -1706,6 +1837,156 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
       return;
     }
 
+    // PHASE 27: PERSISTENT MASTER JOB TRACKER EXCEL (.xlsx) & SAFE SYNC
+    if (pathname === '/api/master-tracker/status' && req.method === 'GET') {
+      try {
+        sendJson(200, { success: true, ...getMasterTrackerStatus() });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/master-tracker/refresh' && req.method === 'POST') {
+      const body = await safeReadBody().catch(() => ({}));
+      try {
+        let sweepStats = null;
+        if (body?.runDiscovery) {
+          const sweepRes = await runCareerOsJobSweep({ maxPerQuery: 20 });
+          sweepStats = {
+            newJobsAdded: sweepRes.jobsImported || 0,
+            updatedJobs: sweepRes.jobsUpdated || 0,
+            duplicates: sweepRes.duplicateJobs || 0,
+            failedSources: sweepRes.sourcesFailed || 0
+          };
+        }
+        const result = await refreshMasterJobTracker({
+          sweepStats
+        });
+        sendJson(200, result);
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/master-tracker/download' && req.method === 'GET') {
+      try {
+        const filePath = getMasterTrackerPath();
+        if (!fs.existsSync(filePath)) {
+          await refreshMasterJobTracker();
+        }
+        if (!fs.existsSync(filePath)) {
+          sendJson(404, { error: 'Master tracker file not found on disk.' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${MASTER_TRACKER_FILENAME}"`
+        });
+        fs.createReadStream(filePath).pipe(res);
+      } catch (e) {
+        sendJson(500, { error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/master-tracker/sync' && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        if (!body?.fileBase64 || typeof body.fileBase64 !== 'string') {
+          sendJson(400, { success: false, error: 'fileBase64 (.xlsx payload) is required.' });
+          return;
+        }
+        const cleanB64 = body.fileBase64.includes(',') ? body.fileBase64.split(',').pop() : body.fileBase64;
+        const buffer = Buffer.from(cleanB64, 'base64');
+        const result = await syncMasterTrackerFromBuffer(buffer, { commit: Boolean(body.commit) });
+        sendJson(200, result);
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    // PHASE 30: MY JOB SHORTLIST (BENGALURU -> HYDERABAD -> MUMBAI + FRESHER FILTER)
+    if (pathname === '/api/shortlist/generate' && req.method === 'POST') {
+      try {
+        const result = await generateMyJobShortlist();
+        sendJson(200, result);
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/shortlist/download' && req.method === 'GET') {
+      try {
+        const filePath = getShortlistPath();
+        if (!fs.existsSync(filePath)) {
+          await generateMyJobShortlist();
+        }
+        if (!fs.existsSync(filePath)) {
+          sendJson(404, { error: 'Shortlist Excel file not found on disk.' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${SHORTLIST_FILENAME}"`
+        });
+        fs.createReadStream(filePath).pipe(res);
+      } catch (e) {
+        sendJson(500, { error: e.message });
+      }
+      return;
+    }
+
+    // PHASE 23: DAILY NEW JOBS EXCEL DIGEST (.xlsx)
+    if (pathname === '/api/digest/history' && req.method === 'GET') {
+      try {
+        const history = listDigestExports(20);
+        sendJson(200, { success: true, latest: history[0] || null, history });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/digest/generate' && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        const result = await generateDailyDigestExcel({
+          mode: body.mode || 'since_last_digest',
+          selectedDate: body.selectedDate || null,
+          allowEmpty: Boolean(body.allowEmpty)
+        });
+        sendJson(200, result);
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/api/digest/download/') && req.method === 'GET') {
+      try {
+        const rawName = decodeURIComponent(pathname.split('/').pop() || '');
+        const safePath = getSafeDigestFilePath(rawName);
+        if (!fs.existsSync(safePath)) {
+          sendJson(404, { error: 'Digest Excel file not found on disk.' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${path.basename(safePath)}"`
+        });
+        fs.createReadStream(safePath).pipe(res);
+      } catch (e) {
+        sendJson(403, { error: e.message });
+      }
+      return;
+    }
+
     // POST /api/mock/evaluate
     if (pathname === '/api/mock/evaluate' && req.method === 'POST') {
       const body = await safeReadBody();
@@ -2154,9 +2435,65 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
     // RECRUITER HUB — CONTACT DISCOVERY & OUTREACH
     if (pathname === '/api/recruiter-hub/contacts' && req.method === 'GET') {
       try {
-        const company = parsedUrl.searchParams.get('company') || null;
+        const company = parsedUrl.searchParams.get('company') || '';
         const jobId = parsedUrl.searchParams.get('jobId') ? parseValidId(parsedUrl.searchParams.get('jobId'), 'Job ID') : null;
-        sendJson(200, { success: true, contacts: getRecruiterContacts({ company, jobId }) });
+        if (jobId) {
+          sendJson(200, { success: true, contacts: getRecruiterContacts({ company: company || null, jobId }) });
+        } else {
+          const dashboard = getCentralContactsDashboard({
+            search: parsedUrl.searchParams.get('search') || '',
+            statusTab: parsedUrl.searchParams.get('statusTab') || 'all',
+            company,
+            contactType: parsedUrl.searchParams.get('contactType') || '',
+            source: parsedUrl.searchParams.get('source') || '',
+            emailFilter: parsedUrl.searchParams.get('emailFilter') || 'all',
+            followUpFilter: parsedUrl.searchParams.get('followUpFilter') || 'all'
+          });
+          sendJson(200, { success: true, ...dashboard });
+        }
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/recruiter-hub/sweep' && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        const report = await runCareerOsContactDiscoverySweep({
+          maxCompanies: body.maxCompanies ? Number(body.maxCompanies) : 15,
+          cooldownDays: body.cooldownDays !== undefined ? Number(body.cooldownDays) : 7,
+          forceRefresh: Boolean(body.forceRefresh),
+          generateDrafts: body.generateDrafts !== false
+        });
+        sendJson(200, { success: true, report });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/api/recruiter-hub/contacts/') && pathname.endsWith('/mark-contacted') && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        const contactId = parseValidId(pathname.split('/')[4], 'Contact ID');
+        const result = markContactContacted(contactId, body || {});
+        sendJson(200, { success: true, ...result });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/api/recruiter-hub/contacts/') && pathname.split('/').length === 5 && req.method === 'PATCH') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        const contactId = parseValidId(pathname.split('/')[4], 'Contact ID');
+        const contact = updateContactDetails(contactId, body || {});
+        sendJson(200, { success: true, contact });
       } catch (e) {
         sendJson(400, { success: false, error: e.message });
       }
@@ -2415,6 +2752,24 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
       return;
     }
 
+    if (pathname === '/api/outreach/stage-draft' && req.method === 'POST') {
+      const body = await safeReadBody();
+      if (body === null) return;
+      try {
+        const draft = generateJobOutreachDraft({
+          jobId: body.jobId ? parseValidId(body.jobId, 'Job ID') : null,
+          recipientName: body.recipientName || '',
+          contactType: body.contactType || 'Employee',
+          stage: body.stage || 'stage_1_connect',
+          channel: body.channel || 'linkedin'
+        });
+        sendJson(200, { success: true, draft });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
     if (pathname.startsWith('/api/outreach/drafts/') && req.method === 'PATCH') {
       try {
         const draftId = parseValidId(pathname.split('/')[4], 'Draft ID');
@@ -2528,6 +2883,384 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
           fileName: body.fileName || null
         });
         sendJson(200, { success: true, link });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    // ==========================================
+    // LINKEDIN NETWORKING WORKSPACE ENDPOINTS
+    // ==========================================
+    if (pathname === '/api/linkedin-networking/overview' && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        const cnt = db.prepare('SELECT COUNT(*) AS c FROM linkedin_networking_contacts').get().c;
+        if (cnt === 0) {
+          await importPilotExcelToCareerOs(db);
+        }
+        const unnormalized = db.prepare(`SELECT COUNT(*) AS c FROM linkedin_networking_contacts WHERE entity_type IS NULL OR entity_type = '' OR outreach_status IN ('DRAFT_READY', 'FOLLOW_UP_DUE', 'RESEARCHED')`).get().c;
+        if (unnormalized > 0) {
+          normalizeExistingContacts(db);
+        }
+        sendJson(200, { success: true, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/linkedin-networking/import-pilot' && req.method === 'POST') {
+      try {
+        const db = getDatabase();
+        const stats = await importPilotExcelToCareerOs(db);
+        sendJson(200, { success: true, stats, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if ((pathname === '/api/linkedin-networking/scan' || pathname === '/api/linkedin-networking/bengaluru-research') && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const result = await runBengaluruResearch(db, body);
+        sendJson(200, { success: true, ...result });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const liContactPatch = pathname.match(/^\/api\/linkedin-networking\/contacts\/(\d+)$/);
+    if (liContactPatch && req.method === 'PATCH') {
+      try {
+        const db = getDatabase();
+        const id = Number(liContactPatch[1]);
+        const body = await readJsonBody(req);
+        const now = new Date().toISOString();
+        const status = body.outreach_status && CONTACT_STATUSES.includes(body.outreach_status) ? body.outreach_status : null;
+        const verStatus = body.verification_status && VERIFICATION_STATUSES.includes(body.verification_status) ? body.verification_status : null;
+        const lastContact = body.last_contact_date ?? (status === 'CONTACTED' ? now.slice(0, 10) : null);
+        const followDate = body.follow_up_date ?? (status === 'CONTACTED' ? addWorkingDaysIso(now.slice(0, 10), 5) : null);
+        const emailVal = body.verified_email !== undefined ? String(body.verified_email || '').trim() : null;
+        const emailVerified = body.email_verified !== undefined ? (body.email_verified ? 1 : 0) : (emailVal ? 1 : null);
+        db.prepare(`
+          UPDATE linkedin_networking_contacts SET
+            outreach_status = COALESCE(?, outreach_status),
+            verification_status = COALESCE(?, verification_status),
+            entity_type = COALESCE(?, entity_type),
+            verified_email = COALESCE(?, verified_email),
+            email_verified = COALESCE(?, email_verified),
+            channel_used = COALESCE(?, channel_used),
+            message_version_sent = COALESCE(?, message_version_sent),
+            last_contact_date = COALESCE(?, last_contact_date),
+            contacted_at = COALESCE(?, contacted_at),
+            follow_up_date = COALESCE(?, follow_up_date),
+            last_response_date = COALESCE(?, last_response_date),
+            reply_status = COALESCE(?, reply_status),
+            notes = COALESCE(?, notes),
+            last_checked_at = ?
+          WHERE id = ?
+        `).run(
+          status,
+          verStatus,
+          body.entity_type ?? null,
+          emailVal,
+          emailVerified,
+          body.channel_used ?? null,
+          body.message_version_sent ?? null,
+          lastContact,
+          lastContact,
+          followDate,
+          body.last_response_date ?? null,
+          body.reply_status ?? null,
+          body.notes ?? null,
+          now,
+          id
+        );
+        sendJson(200, { success: true, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/linkedin-networking/outreach/generate' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const draft = generateOutreachDraft(db, {
+          contactId: body.contactId ?? null,
+          postId: body.postId ?? null,
+          channel: body.channel === 'email' ? 'email' : 'linkedin',
+          messageType: body.messageType ?? null,
+          includeResumeAttachment: Boolean(body.includeResumeAttachment)
+        });
+        sendJson(200, { success: true, draft, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const liDraftSuggest = pathname.match(/^\/api\/linkedin-networking\/outreach\/(\d+)\/suggest$/);
+    if (liDraftSuggest && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        const comparison = suggestImprovedDraft(db, Number(liDraftSuggest[1]));
+        sendJson(200, { success: true, ...comparison });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const liDraftPatch = pathname.match(/^\/api\/linkedin-networking\/outreach\/(\d+)$/);
+    if (liDraftPatch && req.method === 'PATCH') {
+      try {
+        const db = getDatabase();
+        const id = Number(liDraftPatch[1]);
+        const body = await readJsonBody(req);
+        const now = new Date().toISOString();
+        const existing = db.prepare('SELECT * FROM linkedin_outreach_drafts WHERE id = ?').get(id);
+        if (!existing) {
+          sendJson(404, { success: false, error: 'Draft not found' });
+          return;
+        }
+        const contact = existing.contact_id
+          ? db.prepare('SELECT * FROM linkedin_networking_contacts WHERE id = ?').get(existing.contact_id)
+          : null;
+        const nextSubject = body.subject ?? existing.subject;
+        const nextBody = body.body ?? existing.body;
+        const q = scoreOutreachDraft({
+          body: nextBody,
+          subject: nextSubject,
+          channel: existing.channel || 'linkedin',
+          contact
+        });
+        const includeRes = body.include_resume_attachment !== undefined
+          ? (body.include_resume_attachment ? 1 : 0)
+          : existing.include_resume_attachment;
+        db.prepare(`
+          UPDATE linkedin_outreach_drafts SET
+            subject = ?,
+            body = ?,
+            status = COALESCE(?, status),
+            message_type = COALESCE(?, message_type),
+            include_resume_attachment = ?,
+            quality_score = ?,
+            quality_breakdown_json = ?,
+            updated_at = ?
+          WHERE id = ?
+        `).run(
+          nextSubject,
+          nextBody,
+          body.status ?? null,
+          body.message_type ?? null,
+          includeRes,
+          q.overall,
+          JSON.stringify(q),
+          now,
+          id
+        );
+        sendJson(200, { success: true, draft: db.prepare('SELECT * FROM linkedin_outreach_drafts WHERE id = ?').get(id), quality: q });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const liContactMark = pathname.match(/^\/api\/linkedin-networking\/contacts\/(\d+)\/mark-contacted$/);
+    if (liContactMark && req.method === 'POST') {
+      try {
+        const db = getDatabase();
+        const id = Number(liContactMark[1]);
+        const body = await readJsonBody(req);
+        if (body.confirmed !== true) {
+          sendJson(400, { success: false, error: 'Explicit user confirmation (confirmed: true) is required before marking a contact as CONTACTED.' });
+          return;
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const followDate = body.follow_up_date || addWorkingDaysIso(today, 5);
+        db.prepare(`
+          UPDATE linkedin_networking_contacts SET
+            outreach_status = 'CONTACTED',
+            channel_used = COALESCE(?, channel_used),
+            message_version_sent = COALESCE(?, message_version_sent),
+            contacted_at = ?,
+            last_contact_date = ?,
+            follow_up_date = ?,
+            last_checked_at = ?
+          WHERE id = ?
+        `).run(
+          body.channelUsed ?? null,
+          body.messageVersionSent ?? null,
+          today,
+          today,
+          followDate,
+          new Date().toISOString(),
+          id
+        );
+        sendJson(200, { success: true, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const liContactFollowup = pathname.match(/^\/api\/linkedin-networking\/contacts\/(\d+)\/followup$/);
+    if (liContactFollowup && req.method === 'PATCH') {
+      try {
+        const db = getDatabase();
+        const id = Number(liContactFollowup[1]);
+        const body = await readJsonBody(req);
+        const now = new Date().toISOString();
+        const followDate = body.dismiss ? '' : (body.follow_up_date ?? addWorkingDaysIso(now.slice(0, 10), 5));
+        db.prepare(`
+          UPDATE linkedin_networking_contacts SET
+            follow_up_date = ?,
+            notes = COALESCE(?, notes),
+            last_checked_at = ?
+          WHERE id = ?
+        `).run(followDate, body.notes ?? null, now, id);
+        sendJson(200, { success: true, ...getLinkedInNetworkingOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    // ==========================================
+    // STARTUP OPPORTUNITY RADAR ENDPOINTS
+    // ==========================================
+    if (pathname === '/api/startup-radar/overview' && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        sendJson(200, { success: true, ...getStartupRadarOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/startup-radar/refresh' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const result = await refreshStartupRadar(db, {
+          sourceIds: Array.isArray(body.sourceIds) ? body.sourceIds : null,
+          triggerType: body.triggerType || 'dashboard',
+          fetchLiveWorkable: Boolean(body.fetchLiveWorkable)
+        });
+        sendJson(result.ok ? 200 : 409, { success: result.ok, ...result });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/startup-radar/excel' && req.method === 'POST') {
+      try {
+        const db = getDatabase();
+        const excel = await generateStartupRadarExcel(db);
+        sendJson(200, { success: true, excel });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/startup-radar/excel/download' && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        if (!fs.existsSync(STARTUP_RADAR_XLSX)) {
+          await generateStartupRadarExcel(db);
+        }
+        const buf = fs.readFileSync(STARTUP_RADAR_XLSX);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${STARTUP_RADAR_FILENAME}"`,
+          'Content-Length': buf.length
+        });
+        res.end(buf);
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const srJobVerify = pathname.match(/^\/api\/startup-radar\/jobs\/(\d+)\/verify$/);
+    if (srJobVerify && req.method === 'POST') {
+      try {
+        const db = getDatabase();
+        const id = Number(srJobVerify[1]);
+        const job = db.prepare('SELECT * FROM startup_radar_jobs WHERE id = ?').get(id);
+        if (!job) { sendJson(404, { success: false, error: 'Startup job not found' }); return; }
+        const ver = verifyStartupJob(job);
+        db.prepare('UPDATE startup_radar_jobs SET verification_status = ?, verification_reason = ?, last_verified_at = datetime(\'now\') WHERE id = ?')
+          .run(ver.verification_status, ver.verification_reason, id);
+        sendJson(200, { success: true, ...ver, ...getStartupRadarOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const srJobShortlist = pathname.match(/^\/api\/startup-radar\/jobs\/(\d+)\/shortlist-to-app$/);
+    if (srJobShortlist && req.method === 'POST') {
+      try {
+        const db = getDatabase();
+        const id = Number(srJobShortlist[1]);
+        const sj = db.prepare('SELECT * FROM startup_radar_jobs WHERE id = ?').get(id);
+        if (!sj) { sendJson(404, { success: false, error: 'Startup job not found' }); return; }
+        const targetJobId = sj.job_id || null;
+        if (targetJobId) {
+          const existing = db.prepare('SELECT id FROM applications WHERE job_id = ?').get(targetJobId);
+          if (!existing) {
+            db.prepare("INSERT INTO applications (job_id, status, notes, created_at) VALUES (?, 'shortlisted', ?, datetime('now'))")
+              .run(targetJobId, `Shortlisted from Startup Radar (${sj.priority_tier}, score ${sj.priority_score})`);
+          }
+        }
+        db.prepare("UPDATE startup_radar_jobs SET saved = 1, application_status = 'Shortlisted' WHERE id = ?").run(id);
+        sendJson(200, { success: true, ...getStartupRadarOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const srJobPatch = pathname.match(/^\/api\/startup-radar\/jobs\/(\d+)$/);
+    if (srJobPatch && req.method === 'PATCH') {
+      try {
+        const db = getDatabase();
+        const id = Number(srJobPatch[1]);
+        const body = await readJsonBody(req);
+        const savedVal = body.saved !== undefined ? (body.saved ? 1 : 0) : null;
+        db.prepare(`
+          UPDATE startup_radar_jobs SET
+            saved = COALESCE(?, saved),
+            application_status = COALESCE(?, application_status),
+            notes = COALESCE(?, notes)
+          WHERE id = ?
+        `).run(savedVal, body.application_status ?? null, body.notes ?? null, id);
+        sendJson(200, { success: true, ...getStartupRadarOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const srSourcePatch = pathname.match(/^\/api\/startup-radar\/sources\/([a-z0-9_]+)$/);
+    if (srSourcePatch && req.method === 'PATCH') {
+      try {
+        const db = getDatabase();
+        const id = srSourcePatch[1];
+        const body = await readJsonBody(req);
+        db.prepare('UPDATE startup_radar_sources SET enabled = ?, updated_at = datetime(\'now\') WHERE id = ?')
+          .run(body.enabled ? 1 : 0, id);
+        sendJson(200, { success: true, ...getStartupRadarOverview(db) });
       } catch (e) {
         sendJson(400, { success: false, error: e.message });
       }

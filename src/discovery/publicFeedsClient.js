@@ -11,7 +11,7 @@
  * Includes strict timeouts, error isolation, query filtering, and zero-fabrication normalization.
  */
 
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 15000;
 
 function stripHtml(html = '') {
   return String(html || '')
@@ -36,24 +36,41 @@ function matchesOptionalQuery(job, query = '') {
   return tokens.some(t => haystack.includes(t));
 }
 
-async function fetchWithTimeout(url, { timeoutMs = FETCH_TIMEOUT_MS, responseType = 'json' } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'CareerOS-Local-Workspace/1.0 (+https://github.com/abhishekn27077/jobAi)',
-        Accept: responseType === 'text' ? 'application/rss+xml, application/xml, text/xml, text/plain' : 'application/json'
+async function fetchWithTimeout(url, { timeoutMs = FETCH_TIMEOUT_MS, responseType = 'json', maxRetries = 1 } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'CareerOS-Local-Workspace/1.0 (+https://github.com/abhishekn27077/jobAi)',
+          Accept: responseType === 'text' ? 'application/rss+xml, application/xml, text/xml, text/plain' : 'application/json'
+        }
+      });
+      if (!resp.ok) {
+        const err = new Error(`HTTP ${resp.status} from ${url}`);
+        // Do not retry permanent 4xx client errors (except 429)
+        if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) {
+          throw err;
+        }
+        lastErr = err;
+        continue;
       }
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status} from ${url}`);
+      return responseType === 'text' ? await resp.text() : await resp.json();
+    } catch (err) {
+      lastErr = err;
+      const isTransient = err.name === 'AbortError' || /timeout|aborted|network|ECONNRESET|ETIMEDOUT|fetch failed|HTTP 5\d\d|HTTP 429/i.test(err.message || '');
+      if (!isTransient || attempt >= maxRetries) {
+        throw err;
+      }
+      await new Promise(r => setTimeout(r, 400));
+    } finally {
+      clearTimeout(timer);
     }
-    return responseType === 'text' ? await resp.text() : await resp.json();
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr || new Error(`Fetch failed for ${url}`);
 }
 
 export async function fetchRemotiveJobs({ category = 'software-dev', limit = 25, query = '' } = {}) {

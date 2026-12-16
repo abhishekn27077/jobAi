@@ -11,7 +11,9 @@ import { SOURCES, resolveSource, generateAssistedSearchLinks, generateGoogleSear
 import { normalizeCanonicalUrl, extractAtsJobId } from './urlNormalizer.js';
 import { loadCandidateProfile } from '../profile/profileManager.js';
 import { DEGREE_CLASSIFICATIONS } from '../matcher/degreeClassifier.js';
-import { evaluateJobFit } from '../matcher/scoringEngine.js';
+import { evaluateJobFit, evaluateStrictFresherEligibility } from '../matcher/scoringEngine.js';
+import { classifyJobCategory } from './itTaxonomy.js';
+import { classifyCompanySize } from '../intelligence/companyClassifier.js';
 import { ELIGIBILITY_TIERS, PRIORITY_TIERS, LOW_QUALITY_FLAGS } from '../matcher/qualityDetector.js';
 
 export const FRESHNESS_STATUSES = {
@@ -51,11 +53,10 @@ export function classifyFreshness(job) {
     return FRESHNESS_STATUSES.VERIFIED_ACTIVE;
   }
 
-  // 4. Time calculations
+  // 4. Time calculations (strictly from posted_at — never treat created_at as posted date)
   const now = Date.now();
   const postedMs = job.posted_at ? new Date(job.posted_at).getTime() : 0;
-  const createdMs = job.created_at ? new Date(job.created_at).getTime() : 0;
-  const bestDateMs = postedMs || createdMs || 0;
+  const bestDateMs = postedMs || 0;
 
   if (bestDateMs > 0) {
     const ageDays = (now - bestDateMs) / (1000 * 60 * 60 * 24);
@@ -335,8 +336,12 @@ export function executeUnifiedSearch(criteria = {}) {
     location = 'all', // string or array
     excludedKeywords = [],
     fresherOnly = false,
+    strictFresher = false,
     experience = 'any', // 'fresher' | '0-1' | '0-2' | '1-3' | 'any'
     datePosted = 'all', // '24h' | '3d' | '7d' | '15d' | '30d' | 'all'
+    companySize = 'all', // 'all' | 'MNC / Enterprise' | 'Mid-size' | 'Startup' | 'Unknown'
+    needsVerification = 'all', // 'all' | 'exclude' | 'only'
+    sourceQuality = 'all', // 'all' | 'direct_ats' | 'verified'
     workMode = 'all', // 'remote' | 'hybrid' | 'onsite' | 'all'
     employmentType = 'all', // 'full_time' | 'internship' | 'contract' | 'all'
     salary = 'any', // 'any' | 'with_salary'
@@ -365,7 +370,7 @@ export function executeUnifiedSearch(criteria = {}) {
       j.description, j.salary, j.posted_at, j.experience_min, j.experience_max, j.status,
       j.last_verified_at, j.verification_status, j.verification_reason, j.work_mode,
       j.employment_type, j.required_skills, j.preferred_skills, j.source_confidence,
-      j.completeness_score, j.created_at, j.updated_at,
+      j.completeness_score, j.company_size, j.created_at, j.updated_at,
       e.score, e.rating, e.recommendation, e.fresher_eligible, e.summary_reason,
       e.skills_matched, e.skills_missing, e.seniority_score, e.skills_score,
       e.location_score, e.role_score,
@@ -581,7 +586,10 @@ export function executeUnifiedSearch(criteria = {}) {
     const expMin = job.experience_min !== null && job.experience_min !== undefined ? Number(job.experience_min) : null;
     const expMax = job.experience_max !== null && job.experience_max !== undefined ? Number(job.experience_max) : null;
 
-    if (fresherOnly || experience === 'fresher') {
+    if (strictFresher) {
+      const strictEval = evaluateStrictFresherEligibility(job);
+      if (!strictEval.fresherEligible) continue;
+    } else if (fresherOnly || experience === 'fresher') {
       if (job.fresher_eligible !== 1) continue;
       if (expMin !== null && expMin > 1) continue;
     } else if (experience === '0-1') {
@@ -590,18 +598,60 @@ export function executeUnifiedSearch(criteria = {}) {
       if (expMin !== null && expMin > 2) continue;
     } else if (experience === '1-3') {
       if (expMin !== null && (expMin < 1 || expMin > 3)) continue;
+    } else if (experience === '1+') {
+      if (expMin === null || expMin < 1) continue;
+    } else if (experience === 'unknown') {
+      if (expMin !== null || expMax !== null) continue;
     }
 
-    // Date Posted filter
+    // Application status filter
+    if (criteria.applicationStatus && criteria.applicationStatus !== 'all') {
+      const appSt = String(job.application_status || job.status || 'discovered').toLowerCase();
+      if (criteria.applicationStatus === 'not_applied' && ['applied', 'submitted', 'user_submitted', 'interview', 'interviewing', 'offer', 'rejected'].includes(appSt)) continue;
+      if (criteria.applicationStatus === 'applied' && !['applied', 'submitted', 'user_submitted'].includes(appSt)) continue;
+      if (criteria.applicationStatus === 'interview' && !['interview', 'interviewing', 'assessment'].includes(appSt)) continue;
+      if (criteria.applicationStatus === 'rejected' && appSt !== 'rejected') continue;
+      if (criteria.applicationStatus === 'offer' && appSt !== 'offer') continue;
+    }
+
+    // Company Size filter
+    const resolvedCompanySize = (job.company_size && job.company_size !== 'Unknown')
+      ? job.company_size
+      : classifyCompanySize(job.company, job.description, job.source);
+    job.company_size = resolvedCompanySize;
+    if (companySize && companySize !== 'all') {
+      if (resolvedCompanySize.toLowerCase() !== String(companySize).toLowerCase()) continue;
+    }
+
+    // Needs Verification filter (unknown experience or unknown posted date)
+    if (needsVerification && needsVerification !== 'all') {
+      const strictEval = evaluateStrictFresherEligibility(job);
+      const isUncertain = strictEval.status === 'NEEDS_VERIFICATION' || !job.posted_at;
+      if (needsVerification === 'exclude' && isUncertain) continue;
+      if (needsVerification === 'only' && !isUncertain) continue;
+    }
+
+    // Source Quality filter
+    if (sourceQuality && sourceQuality !== 'all') {
+      const conf = Number(job.source_confidence ?? 0.85);
+      if (sourceQuality === 'direct_ats' && conf < 0.95) continue;
+      if (sourceQuality === 'verified' && conf < 0.85) continue;
+    }
+
+    // Date Posted filter (strictly uses posted_at — never treats discovery date as posted date)
     if (datePosted !== 'all') {
-      const postDateMs = job.posted_at ? new Date(job.posted_at).getTime() : (job.created_at ? new Date(job.created_at).getTime() : 0);
-      if (postDateMs > 0) {
+      const postDateMs = job.posted_at ? new Date(job.posted_at).getTime() : 0;
+      if (datePosted === 'unknown') {
+        if (postDateMs && !Number.isNaN(postDateMs)) continue;
+      } else {
+        if (!postDateMs || Number.isNaN(postDateMs)) continue;
         const diffHours = (now - postDateMs) / (1000 * 60 * 60);
         if (datePosted === '24h' && diffHours > 24) continue;
         if (datePosted === '3d' && diffHours > 72) continue;
         if (datePosted === '7d' && diffHours > 168) continue;
         if (datePosted === '15d' && diffHours > 360) continue;
         if (datePosted === '30d' && diffHours > 720) continue;
+        if (datePosted === 'older' && diffHours <= 720) continue;
       }
     }
 
@@ -739,6 +789,11 @@ export function executeUnifiedSearch(criteria = {}) {
       if (!anyMatched) continue;
     } else if (parsedNl.hasCriteria || generalQueryTokens.length > 0) {
       if (!matchesSingleQuery(parsedNl, generalQueryTokens)) continue;
+    }
+
+    if (criteria.category && criteria.category !== 'all') {
+      const cat = classifyJobCategory(job);
+      if (cat.toLowerCase() !== String(criteria.category).toLowerCase()) continue;
     }
 
     filteredRaw.push(job);

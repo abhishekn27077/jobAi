@@ -79,6 +79,8 @@ function initSchema(db) {
       preferred_skills TEXT,
       source_confidence REAL DEFAULT 1.0,
       completeness_score REAL DEFAULT 1.0,
+      company_size TEXT DEFAULT 'Unknown',
+      last_seen_at TEXT,
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now'))
     );
@@ -131,6 +133,13 @@ function initSchema(db) {
       checklist_json TEXT,
       screening_answers_json TEXT,
       status_history_json TEXT,
+      jd_snapshot TEXT,
+      jd_saved_at TEXT,
+      follow_up_date TEXT,
+      next_action TEXT,
+      next_action_date TEXT,
+      contact_name TEXT,
+      interview_date TEXT,
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
       FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE
@@ -429,12 +438,21 @@ function initSchema(db) {
     'ALTER TABLE jobs ADD COLUMN preferred_skills TEXT',
     'ALTER TABLE jobs ADD COLUMN source_confidence REAL DEFAULT 1.0',
     'ALTER TABLE jobs ADD COLUMN completeness_score REAL DEFAULT 1.0',
+    "ALTER TABLE jobs ADD COLUMN company_size TEXT DEFAULT 'Unknown'",
+    "ALTER TABLE jobs ADD COLUMN last_seen_at TEXT",
     "ALTER TABLE applications ADD COLUMN status TEXT DEFAULT 'preparing'",
     "ALTER TABLE applications ADD COLUMN job_url TEXT",
     "ALTER TABLE applications ADD COLUMN job_source TEXT",
     "ALTER TABLE applications ADD COLUMN checklist_json TEXT",
     "ALTER TABLE applications ADD COLUMN screening_answers_json TEXT",
     "ALTER TABLE applications ADD COLUMN status_history_json TEXT",
+    "ALTER TABLE applications ADD COLUMN jd_snapshot TEXT",
+    "ALTER TABLE applications ADD COLUMN jd_saved_at TEXT",
+    "ALTER TABLE applications ADD COLUMN follow_up_date TEXT",
+    "ALTER TABLE applications ADD COLUMN next_action TEXT",
+    "ALTER TABLE applications ADD COLUMN next_action_date TEXT",
+    "ALTER TABLE applications ADD COLUMN contact_name TEXT",
+    "ALTER TABLE applications ADD COLUMN interview_date TEXT",
     "ALTER TABLE applications ADD COLUMN rejection_reason TEXT",
     "ALTER TABLE applications ADD COLUMN rejection_reason_type TEXT DEFAULT 'unknown'",
     "ALTER TABLE applications ADD COLUMN response_date TEXT",
@@ -659,6 +677,53 @@ function initSchema(db) {
       CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests(status);
       CREATE INDEX IF NOT EXISTS idx_timeline_job ON application_timeline_events(job_id);
       CREATE INDEX IF NOT EXISTS idx_drive_links_job ON drive_links(job_id);
+
+      CREATE TABLE IF NOT EXISTS digest_exports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        export_type TEXT NOT NULL DEFAULT 'since_last_digest',
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        job_count INTEGER DEFAULT 0,
+        strong_match_count INTEGER DEFAULT 0,
+        excluded_count INTEGER DEFAULT 0,
+        file_name TEXT,
+        file_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        summary_json TEXT DEFAULT '{}',
+        error_message TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS digest_export_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        export_id INTEGER NOT NULL,
+        job_id INTEGER NOT NULL,
+        canonical_url TEXT,
+        sheet_name TEXT DEFAULT 'New Jobs',
+        created_at TEXT DEFAULT (datetime('now')),
+        UNIQUE(export_id, job_id),
+        FOREIGN KEY (export_id) REFERENCES digest_exports(id) ON DELETE CASCADE,
+        FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_digest_exports_status ON digest_exports(status);
+      CREATE INDEX IF NOT EXISTS idx_digest_items_job ON digest_export_items(job_id);
+
+      CREATE TABLE IF NOT EXISTS master_tracker_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action_type TEXT NOT NULL,
+        file_name TEXT,
+        file_version INTEGER DEFAULT 1,
+        jobs_included INTEGER DEFAULT 0,
+        newly_added_jobs INTEGER DEFAULT 0,
+        updated_jobs INTEGER DEFAULT 0,
+        preserved_tracking_fields INTEGER DEFAULT 0,
+        synced_records INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'success',
+        details_json TEXT,
+        error_message TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
     `);
 
     const phase15Migrations = [
@@ -671,6 +736,15 @@ function initSchema(db) {
       "ALTER TABLE recruiter_contacts ADD COLUMN email_evidence TEXT DEFAULT 'Not found'",
       "ALTER TABLE recruiter_contacts ADD COLUMN last_contact_date TEXT",
       "ALTER TABLE recruiter_contacts ADD COLUMN associated_job_ids_json TEXT DEFAULT '[]'",
+      "ALTER TABLE recruiter_contacts ADD COLUMN contact_type TEXT DEFAULT 'Recruiter'",
+      "ALTER TABLE recruiter_contacts ADD COLUMN company_domain TEXT",
+      "ALTER TABLE recruiter_contacts ADD COLUMN location TEXT",
+      "ALTER TABLE recruiter_contacts ADD COLUMN skills_json TEXT DEFAULT '[]'",
+      "ALTER TABLE recruiter_contacts ADD COLUMN profile_evidence TEXT",
+      "ALTER TABLE recruiter_contacts ADD COLUMN follow_up_date TEXT",
+      "ALTER TABLE recruiter_contacts ADD COLUMN contact_method TEXT",
+      "ALTER TABLE recruiter_contacts ADD COLUMN archived INTEGER DEFAULT 0",
+      "ALTER TABLE recruiter_contacts ADD COLUMN last_verified_at TEXT",
       "ALTER TABLE approval_requests ADD COLUMN context_hash TEXT",
       "ALTER TABLE approval_requests ADD COLUMN expires_at TEXT",
       "ALTER TABLE agent_tasks ADD COLUMN browser_status TEXT",
@@ -683,6 +757,205 @@ function initSchema(db) {
         // Column already exists
       }
     }
+
+    // LinkedIn Networking Workspace tables
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS linkedin_hiring_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        job_title TEXT NOT NULL,
+        company TEXT NOT NULL,
+        hiring_author TEXT DEFAULT '',
+        author_designation TEXT DEFAULT '',
+        author_url TEXT DEFAULT '',
+        location TEXT DEFAULT 'Bengaluru',
+        experience_req TEXT DEFAULT '',
+        posted_date TEXT DEFAULT '',
+        post_url TEXT DEFAULT '',
+        apply_url TEXT DEFAULT '',
+        skills TEXT DEFAULT '',
+        eligibility TEXT DEFAULT '',
+        verification_status TEXT DEFAULT 'Partially Verified',
+        search_query TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        status TEXT DEFAULT 'New',
+        created_at TEXT DEFAULT (datetime('now')),
+        last_checked_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS linkedin_networking_contacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL,
+        name TEXT NOT NULL,
+        designation TEXT DEFAULT '',
+        company TEXT DEFAULT '',
+        linkedin_url TEXT DEFAULT '',
+        location TEXT DEFAULT 'Bengaluru',
+        source TEXT DEFAULT 'LinkedIn',
+        relevant_job_title TEXT DEFAULT '',
+        relevant_job_url TEXT DEFAULT '',
+        aims_verification TEXT DEFAULT 'Unverified',
+        verification_status TEXT DEFAULT 'Partially Verified',
+        outreach_status TEXT DEFAULT 'Not Contacted',
+        contacted_at TEXT DEFAULT '',
+        follow_up_date TEXT DEFAULT '',
+        search_query TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now')),
+        last_checked_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS linkedin_outreach_drafts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        contact_id INTEGER,
+        post_id INTEGER,
+        channel TEXT DEFAULT 'linkedin',
+        message_type TEXT NOT NULL,
+        recipient_name TEXT NOT NULL,
+        recipient_designation TEXT DEFAULT '',
+        recipient_company TEXT DEFAULT '',
+        recipient_email TEXT DEFAULT '',
+        email_verified INTEGER DEFAULT 0,
+        linkedin_url TEXT DEFAULT '',
+        relevant_vacancy TEXT DEFAULT '',
+        subject TEXT DEFAULT '',
+        body TEXT NOT NULL,
+        status TEXT DEFAULT 'Draft',
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS linkedin_research_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL,
+        search_query TEXT DEFAULT '',
+        results_found INTEGER DEFAULT 0,
+        new_records INTEGER DEFAULT 0,
+        updated_records INTEGER DEFAULT 0,
+        duplicates_skipped INTEGER DEFAULT 0,
+        errors_json TEXT DEFAULT '[]',
+        status TEXT DEFAULT 'completed',
+        agent_mode TEXT DEFAULT 'playwright_cdp_bridge',
+        started_at TEXT DEFAULT (datetime('now')),
+        completed_at TEXT DEFAULT (datetime('now'))
+      );
+    `);
+
+    const linkedinNetMigrations = [
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN relevance_score INTEGER DEFAULT 0",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN relevance_reasons TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN last_contact_date TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN reply_status TEXT DEFAULT 'No Reply'",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN company_type TEXT DEFAULT 'Startup'",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN provider_source TEXT DEFAULT 'CareerOS'",
+      "ALTER TABLE linkedin_hiring_posts ADD COLUMN company_type TEXT DEFAULT 'Startup'",
+      "ALTER TABLE linkedin_hiring_posts ADD COLUMN relevance_score INTEGER DEFAULT 0",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN entity_type TEXT DEFAULT 'Individual'",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN verified_email TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN email_verified INTEGER DEFAULT 0",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN channel_used TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN message_version_sent TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_networking_contacts ADD COLUMN last_response_date TEXT DEFAULT ''",
+      "ALTER TABLE linkedin_outreach_drafts ADD COLUMN quality_score REAL DEFAULT 0",
+      "ALTER TABLE linkedin_outreach_drafts ADD COLUMN quality_breakdown_json TEXT DEFAULT '{}'",
+      "ALTER TABLE linkedin_outreach_drafts ADD COLUMN include_resume_attachment INTEGER DEFAULT 0"
+    ];
+    for (const sql of linkedinNetMigrations) {
+      try { db.exec(sql); } catch { /* already exists */ }
+    }
+
+    // Startup Opportunity Radar tables (Phase 32)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS startup_radar_sources (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        priority_rank INTEGER DEFAULT 99,
+        enabled INTEGER DEFAULT 1,
+        integration_method TEXT NOT NULL,
+        base_url TEXT DEFAULT '',
+        status_note TEXT DEFAULT '',
+        last_successful_sync TEXT DEFAULT '',
+        last_error TEXT DEFAULT '',
+        discovered_count INTEGER DEFAULT 0,
+        verified_count INTEGER DEFAULT 0,
+        updated_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS startup_directory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        company_name TEXT NOT NULL,
+        website_url TEXT DEFAULT '',
+        career_url TEXT DEFAULT '',
+        location TEXT DEFAULT 'Bengaluru',
+        industry TEXT DEFAULT 'Technology',
+        startup_stage TEXT DEFAULT 'Unknown',
+        founder_profile TEXT DEFAULT '',
+        hr_profile TEXT DEFAULT '',
+        source TEXT DEFAULT '',
+        open_job_count INTEGER DEFAULT 0,
+        last_checked_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS startup_radar_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        job_id INTEGER,
+        company TEXT NOT NULL,
+        job_title TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        skills TEXT DEFAULT '',
+        location TEXT DEFAULT '',
+        remote_status TEXT DEFAULT 'Unknown',
+        experience_req TEXT DEFAULT 'Unknown',
+        salary TEXT DEFAULT '',
+        job_type TEXT DEFAULT 'Full-time',
+        startup_stage TEXT DEFAULT 'Unknown',
+        industry TEXT DEFAULT 'Technology',
+        primary_source TEXT NOT NULL,
+        sources_json TEXT DEFAULT '[]',
+        original_url TEXT DEFAULT '',
+        apply_url TEXT DEFAULT '',
+        posted_date TEXT DEFAULT '',
+        first_discovered_at TEXT DEFAULT (datetime('now')),
+        last_verified_at TEXT DEFAULT '',
+        verification_status TEXT DEFAULT 'UNSUPPORTED',
+        verification_reason TEXT DEFAULT '',
+        eligibility_score INTEGER DEFAULT 0,
+        eligibility_status TEXT DEFAULT 'Manual review',
+        eligibility_reasons TEXT DEFAULT '',
+        technical_score INTEGER DEFAULT 0,
+        technical_reasons TEXT DEFAULT '',
+        priority_score INTEGER DEFAULT 0,
+        priority_tier TEXT DEFAULT 'Manual review',
+        saved INTEGER DEFAULT 0,
+        application_status TEXT DEFAULT 'Not Applied',
+        notes TEXT DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS startup_radar_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        trigger_type TEXT DEFAULT 'manual',
+        sources_attempted INTEGER DEFAULT 0,
+        sources_succeeded INTEGER DEFAULT 0,
+        sources_failed INTEGER DEFAULT 0,
+        jobs_discovered INTEGER DEFAULT 0,
+        jobs_new INTEGER DEFAULT 0,
+        jobs_updated INTEGER DEFAULT 0,
+        duplicates_merged INTEGER DEFAULT 0,
+        errors_json TEXT DEFAULT '[]',
+        status TEXT DEFAULT 'completed',
+        started_at TEXT DEFAULT (datetime('now')),
+        completed_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_loc ON startup_radar_jobs(location);
+      CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_tier ON startup_radar_jobs(priority_tier);
+      CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_saved ON startup_radar_jobs(saved);
+    `);
   } catch {
     // Safe fallback
   }

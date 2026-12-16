@@ -587,7 +587,7 @@ export function calculateEvidenceBreakdown(job = {}, evalResult = {}, qualityRes
   const roleQualityScore = Math.min(10, Math.max(0, qualityResult.qualityScore ?? 7));
 
   // 7. Source confidence (0 to 10)
-  const directSources = ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable', 'recruitee'];
+  const directSources = ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable', 'recruitee', 'workday', 'icims', 'jobvite', 'jazzhr'];
   let sourceConfidenceScore = 7;
   const sourceName = (job.source || '').toLowerCase();
   if (directSources.includes(sourceName) || (job.source_confidence || 0) >= 0.95) {
@@ -618,4 +618,36 @@ export function calculateEvidenceBreakdown(job = {}, evalResult = {}, qualityRes
     },
     totalScore
   };
+}
+
+export const FRESHNESS_STATES = Object.freeze({
+  RECENTLY_POSTED: 'RECENTLY_POSTED',
+  OLDER_ACTIVE: 'OLDER_ACTIVE',
+  UNKNOWN_DATE: 'UNKNOWN_DATE',
+  STALE: 'STALE',
+  EXPIRED: 'EXPIRED'
+});
+
+/**
+ * Classifies job freshness strictly from actual posting date & status.
+ * Never silently labels an unknown posting date as fresh.
+ */
+export function classifyJobFreshness(job = {}) {
+  const status = String(job.status || '').toLowerCase();
+  const verif = String(job.verification_status || '').toLowerCase();
+  if (status === 'expired' || verif === 'expired' || verif === 'closed') {
+    return FRESHNESS_STATES.EXPIRED;
+  }
+  const rawPosted = job.posted_at || job.postedAt || null;
+  if (!rawPosted) {
+    return FRESHNESS_STATES.UNKNOWN_DATE;
+  }
+  const ts = new Date(rawPosted).getTime();
+  if (Number.isNaN(ts)) {
+    return FRESHNESS_STATES.UNKNOWN_DATE;
+  }
+  const ageDays = (Date.now() - ts) / (1000 * 60 * 60 * 24);
+  if (ageDays <= 7) return FRESHNESS_STATES.RECENTLY_POSTED;
+  if (ageDays <= 30) return FRESHNESS_STATES.OLDER_ACTIVE;
+  return FRESHNESS_STATES.STALE;
 }

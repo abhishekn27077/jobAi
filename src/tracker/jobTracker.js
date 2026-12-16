@@ -2,6 +2,7 @@ import { getDatabase } from '../db/schema.js';
 import { evaluateJobFit } from '../matcher/scoringEngine.js';
 import { validateJobRecord } from '../discovery/jobValidator.js';
 import { normalizeCanonicalUrl, normalizeCompanyName, normalizeJobTitle, extractAtsJobId } from '../discovery/urlNormalizer.js';
+import { classifyCompanySize } from '../intelligence/companyClassifier.js';
 
 export function saveOrUpdateJob(rawJob) {
   const db = getDatabase();
@@ -76,6 +77,7 @@ export function saveOrUpdateJob(rawJob) {
   const prefSkillsJson = JSON.stringify(job.preferredSkills || []);
   const sourceConf = job.sourceConfidence !== undefined ? job.sourceConfidence : 1.0;
   const compScore = job.completenessScore !== undefined ? job.completenessScore : 1.0;
+  const companySize = job.companySize || job.company_size || classifyCompanySize(job.company, job.description, job.source);
 
   let jobId;
   if (existing) {
@@ -97,6 +99,8 @@ export function saveOrUpdateJob(rawJob) {
           preferred_skills = COALESCE(?, preferred_skills),
           source_confidence = ?,
           completeness_score = ?,
+          company_size = CASE WHEN COALESCE(company_size, 'Unknown') = 'Unknown' THEN ? ELSE company_size END,
+          last_seen_at = datetime('now'),
           updated_at = datetime('now')
       WHERE id = ?
     `).run(
@@ -120,6 +124,7 @@ export function saveOrUpdateJob(rawJob) {
       prefSkillsJson,
       bestSourceConf,
       bestCompScore,
+      companySize,
       jobId
     );
   } else {
@@ -127,8 +132,8 @@ export function saveOrUpdateJob(rawJob) {
       INSERT INTO jobs (
         external_slug, source, title, company, location, url, canonical_url, description, salary, 
         posted_at, experience_min, experience_max, status, verification_status,
-        work_mode, employment_type, required_skills, preferred_skills, source_confidence, completeness_score
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        work_mode, employment_type, required_skills, preferred_skills, source_confidence, completeness_score, company_size
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       job.externalSlug || `gen-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       job.source || 'direct',
@@ -149,7 +154,8 @@ export function saveOrUpdateJob(rawJob) {
       reqSkillsJson,
       prefSkillsJson,
       sourceConf,
-      compScore
+      compScore,
+      companySize
     );
     jobId = Number(result.lastInsertRowid);
   }

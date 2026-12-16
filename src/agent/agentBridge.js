@@ -24,7 +24,8 @@ import {
 import {
   saveRecruiterContact,
   getRecruiterContacts,
-  createOutreachDraft
+  createOutreachDraft,
+  runCareerOsContactDiscoverySweep
 } from '../intelligence/recruiterDiscoveryService.js';
 import { createApprovalRequest, listApprovalRequests } from '../tracker/approvalCenter.js';
 import { recordTimelineEvent } from '../tracker/timelineService.js';
@@ -57,7 +58,8 @@ export const AGENT_WRITE_TOOLS = [
   'record_browser_result',
   'append_timeline_event',
   'report_task_error',
-  'run_job_sweep'
+  'run_job_sweep',
+  'run_careeros_contact_discovery_sweep'
 ];
 
 export const ALL_AGENT_TOOLS = [...AGENT_READ_TOOLS, ...AGENT_WRITE_TOOLS];
@@ -134,7 +136,8 @@ export const AGENT_TOOL_DEFINITIONS = [
   { name: 'record_browser_result', description: 'Record browser session status, filled/unfilled fields, and verification.', inputSchema: { type: 'object', properties: { taskId: { type: 'integer' }, browserStatus: { type: 'string' }, summary: { type: 'string' }, verification: { type: 'array' } }, required: ['taskId', 'browserStatus', 'summary'] } },
   { name: 'append_timeline_event', description: 'Append a job-linked activity event to the unified timeline.', inputSchema: { type: 'object', properties: { taskId: { type: 'integer' }, eventType: { type: 'string' }, title: { type: 'string' }, details: { type: 'string' } }, required: ['taskId', 'eventType', 'title'] } },
   { name: 'report_task_error', description: 'Report an error on a task without losing prior artifacts.', inputSchema: { type: 'object', properties: { taskId: { type: 'integer' }, errorDetails: { type: 'string' }, status: { type: 'string' } }, required: ['taskId', 'errorDetails'] } },
-  { name: 'run_job_sweep', description: 'Execute CAREEROS JOB SWEEP across configured live sources and return run summary.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, maxPerQuery: { type: 'integer' } } } }
+  { name: 'run_job_sweep', description: 'Execute CAREEROS JOB SWEEP across configured live sources (and optional browser portals) and return run summary.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, maxPerQuery: { type: 'integer' }, includeBrowserPortals: { type: 'boolean' }, includeCareerBoards: { type: 'boolean' } } } },
+  { name: 'run_careeros_contact_discovery_sweep', description: 'Run centralized Phase 22 Contact Discovery Sweep across saved/high-fit jobs, deduplicating globally and updating Contacts & Outreach.', inputSchema: { type: 'object', properties: { maxCompanies: { type: 'integer' }, cooldownDays: { type: 'integer' }, forceRefresh: { type: 'boolean' }, generateDrafts: { type: 'boolean' } } } }
 ];
 
 /**
@@ -442,7 +445,18 @@ export function executeAgentTool(toolName, args = {}) {
     case 'run_job_sweep': {
       return runCareerOsJobSweep({
         customQuery: args.query || null,
-        maxPerQuery: args.maxPerQuery ? requirePositiveInt(args.maxPerQuery, 'maxPerQuery') : 20
+        maxPerQuery: args.maxPerQuery ? requirePositiveInt(args.maxPerQuery, 'maxPerQuery') : 20,
+        includeBrowserPortals: Boolean(args.includeBrowserPortals),
+        includeCareerBoards: Boolean(args.includeCareerBoards)
+      });
+    }
+
+    case 'run_careeros_contact_discovery_sweep': {
+      return runCareerOsContactDiscoverySweep({
+        maxCompanies: args.maxCompanies ? requirePositiveInt(args.maxCompanies, 'maxCompanies') : 15,
+        cooldownDays: args.cooldownDays !== undefined ? Number(args.cooldownDays) : 7,
+        forceRefresh: Boolean(args.forceRefresh),
+        generateDrafts: args.generateDrafts !== false
       });
     }
 

@@ -2,6 +2,7 @@
 
 import { runJobDiscovery } from './discovery/discoveryService.js';
 import { runCareerOsDailyWorkflow } from './scheduler/careerosDaily.js';
+import { runRetentionCleanup } from './utils/retentionManager.js';
 import { getJobs, getStats, updateJobStatus } from './tracker/jobTracker.js';
 import { startDashboardServer } from './dashboard/server.js';
 import { getProfileMarkdown, loadCandidateProfile } from './profile/profileManager.js';
@@ -61,6 +62,7 @@ async function main() {
         skipSweep,
         fetchPublicDomain: !noDomainFetch
       });
+      report.retentionCleanup = runRetentionCleanup(undefined, { retentionDays: 2 });
       console.log(JSON.stringify(report, null, 2));
       break;
     }

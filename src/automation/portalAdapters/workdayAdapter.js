@@ -18,9 +18,9 @@ export class WorkdayAdapter extends BasePortalAdapter {
     const isWdAuth = await page.evaluate(() => {
       const text = document.body ? document.body.innerText.toLowerCase() : '';
       return text.includes('create account') ||
-             text.includes('sign in') ||
-             text.includes('autofill with resume') ||
-             text.includes('use my last application');
+        text.includes('sign in') ||
+        text.includes('autofill with resume') ||
+        text.includes('use my last application');
     }).catch(() => false);
 
     if (isWdAuth) {
@@ -124,7 +124,7 @@ export class WorkdayAdapter extends BasePortalAdapter {
               filled.push({ field: `Screening: ${qKey}`, selector: elSelector, value: val });
             }
           }
-        } catch {}
+        } catch { }
       }
     }
 

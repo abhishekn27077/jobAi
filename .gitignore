@@ -54,3 +54,8 @@ data/chrome_profile_config.json
 *.jpeg
 *.pdf
 *.docx
+
+# Subproject build/deps/local data
+careerpilot-ai/node_modules/
+careerpilot-ai/data/
+careerpilot-ai/dist/

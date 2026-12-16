@@ -1,27 +1,36 @@
 {
   "search": {
     "targetRoles": [
-      "Junior Java Developer",
+      "Software Developer",
+      "Software Engineer",
+      "Associate Software Engineer",
+      "Graduate Engineer Trainee",
       "Java Developer",
       "Java Full Stack Developer",
       "Spring Boot Developer",
-      "Software Engineer Trainee",
-      "Graduate Engineer Trainee",
-      "Junior Full Stack Developer",
-      "React Developer",
       "Python Developer",
-      "Junior AI Engineer"
+      "Frontend Developer",
+      "React Developer",
+      "AI Engineer Trainee",
+      "Junior Data Analyst",
+      "SQL Developer",
+      "QA Engineer",
+      "Cloud Engineer Trainee",
+      "Technical Support Engineer",
+      "Application Support Engineer",
+      "IT Graduate Trainee"
     ],
     "queries": [
-      "Junior Java Developer",
+      "Software Developer",
       "Java Developer",
-      "Spring Boot",
-      "Java Full Stack",
-      "Fresher Java",
-      "Software Engineer Fresher",
-      "Graduate Engineer Trainee",
-      "React Developer Fresher",
-      "Python Developer Junior"
+      "Python Developer",
+      "Frontend Developer",
+      "AI Developer",
+      "Data Analyst",
+      "QA Engineer",
+      "Cloud Engineer Trainee",
+      "Technical Support Engineer",
+      "Graduate Engineer Trainee"
     ],
     "countries": ["in"],
     "primaryLocations": [

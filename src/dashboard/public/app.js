@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadStats();
   loadJobs();
   setupEventListeners();
+  if (typeof window.refreshDigestBadge === 'function') window.refreshDigestBadge();
 });
 
 function initTheme() {
@@ -296,6 +297,9 @@ function setupEventListeners() {
     { id: 'degreeSelect', stateKey: 'degree' },
     { id: 'salaryFilterSelect', stateKey: 'salary' },
     { id: 'scoreFilterSelect', stateKey: 'minScore', isInt: true },
+    { id: 'companySizeSelect', stateKey: 'companySize' },
+    { id: 'needsVerificationSelect', stateKey: 'needsVerification' },
+    { id: 'sourceQualitySelect', stateKey: 'sourceQuality' },
     { id: 'sortBySelect', stateKey: 'sortBy' }
   ];
 
@@ -774,10 +778,14 @@ window.unifiedSearchState = {
   locations: new Set(['bengaluru']),
   excludedKeywords: '',
   fresherOnly: true,
+  strictFresher: true,
   source: 'all',
   currentFilter: 'all',
   experience: 'fresher',
   datePosted: 'all',
+  companySize: 'all',
+  needsVerification: 'all',
+  sourceQuality: 'all',
   workMode: 'all',
   employmentType: 'all',
   degree: 'all',
@@ -808,14 +816,19 @@ async function performUnifiedSearch() {
       location: Array.from(state.locations),
       excludedKeywords: state.excludedKeywords,
       fresherOnly: state.fresherOnly,
+      strictFresher: state.strictFresher !== false,
       source: state.source,
       status: (state.currentFilter === 'saved' || state.currentFilter === 'ready_to_apply' || state.currentFilter === 'applied') ? state.currentFilter : 'all',
       recommendation: (state.currentFilter === 'RECOMMENDED' || state.currentFilter === 'CONSIDER') ? state.currentFilter : 'all',
       experience: state.experience,
       datePosted: state.datePosted,
+      companySize: state.companySize || 'all',
+      needsVerification: state.needsVerification || 'all',
+      sourceQuality: state.sourceQuality || 'all',
       workMode: state.workMode,
       employmentType: state.employmentType,
       degree: state.degree,
+      category: document.getElementById('categoryFilterSelect')?.value || 'all',
       salary: state.salary,
       minScore: state.minScore,
       priority: state.priority || 'all',
@@ -1168,7 +1181,11 @@ window.applyQuickFilter = function (kind, btnEl) {
   const state = window.unifiedSearchState;
   if (!state) return;
 
-  if (kind === 'fresher') {
+  if (kind === 'strict_fresher') {
+    state.strictFresher = !(state.strictFresher !== false);
+    state.fresherOnly = state.strictFresher;
+    if (btnEl) btnEl.classList.toggle('active', state.strictFresher);
+  } else if (kind === 'fresher') {
     state.experience = 'fresher';
     const sel = document.getElementById('experienceSelect');
     if (sel) sel.value = 'fresher';
@@ -1316,67 +1333,51 @@ function createJobCard(job) {
             <div class="job-card-meta-line" style="margin-top: 4px;">
               <span class="job-company-name"><strong>${escapeHtml(job.company)}</strong></span>
               <span class="meta-separator">&middot;</span>
-              <span class="job-location">${escapeHtml(job.location || 'Bengaluru, India')}${geoCountry && !String(job.location || '').includes(geoCountry) ? ` (${escapeHtml(geoCountry)})` : ''}</span>
+              <span class="job-location">${escapeHtml(job.location || 'Bengaluru, India')}</span>
             </div>
           </div>
         </div>
         <div class="job-card-scores-col">
           ${dupBadgeHtml}
-          <span class="match-score-pill" title="Internal profile match estimate (not an employer ATS score)">Match: ${scoreEst}/100</span>
           <span class="priority-badge priority-${priorityCode}" title="${escapeHtml(priorityReasons)}">${escapeHtml(priorityTier)}</span>
         </div>
       </div>
       <div class="job-card-meta-line" style="margin-top: 8px;">
         <span class="job-exp">${expLabel}</span>
-        ${job.salary ? `<span class="meta-separator">&middot;</span><span>${escapeHtml(job.salary)}</span>` : ''}
+        <span class="meta-separator">&middot;</span>
+        <span class="workmode-chip">${escapeHtml((job.work_mode || 'onsite').replace(/_/g, ' '))}</span>
         <span class="meta-separator">&middot;</span>
         <span class="source-tag source-${escapeHtml(sourceName)}">${escapeHtml(job.source || 'direct')}</span>
-        <span class="verif-chip ${fBadgeClass}">${escapeHtml(fBadgeText)}</span>
-        ${showGeoBadge ? `<span class="geo-elig-chip ${geoBadgeInfo.cls}">${geoBadgeInfo.text}</span>` : ''}
-        ${alternateSourcesHtml}
-        ${job.work_mode === 'remote' ? '<span class="workmode-chip workmode-remote">Remote</span>' : ''}
-        <span class="job-date">${job.posted_at ? job.posted_at.split('T')[0] : (job.created_at ? job.created_at.split(' ')[0] : 'Recent')}</span>
+        <span class="meta-separator">&middot;</span>
+        <span class="job-date">${job.posted_at ? job.posted_at.split('T')[0] : 'Posted date unlisted'}</span>
       </div>
     </div>
 
+    ${matchedChips ? `
     <div class="job-card-match-strip">
-      <div class="match-summary-line">
-        <span class="match-lead">Match:</span>
-        <span class="match-text">${escapeHtml(matchReason)}</span>
-      </div>
       <div class="match-tags-inline">
         ${matchedChips}
-        ${missingChips}
-        ${overflowChip}
       </div>
-    </div>
+    </div>` : ''}
 
     <div class="job-card-actions-bar">
       <div class="primary-actions-group">
         ${isExpired
       ? `<button class="btn btn-outline btn-sm btn-disabled" disabled>Expired</button>`
-      : `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm btn-open-job" aria-label="Apply to ${escapeHtml(job.title)} at ${escapeHtml(job.company)}" title="Open original employer application URL in new tab">Apply ↗</a>
-         <button class="btn btn-outline btn-sm btn-generate-ats" onclick="tailorAndOpenAtsResume(${job.id})" title="Generate tailored ATS resume PDF">ATS Resume</button>
-         <button class="btn btn-outline btn-sm btn-find-recruiter" onclick="openFindRecruiterModal(${job.id})" title="Find HR / hiring contacts">Find HR</button>
+      : `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm btn-open-job" aria-label="Open Job ${escapeHtml(job.title)} at ${escapeHtml(job.company)}">Open Job ↗</a>
+         ${isAlreadyApplied
+           ? `<button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('applications')">Applied ✓</button>`
+           : `<button class="btn btn-outline btn-sm" onclick="markJobSubmittedManually(${job.id})">Mark Applied</button>`
+         }
          ${job.status !== 'saved'
-        ? `<button class="btn btn-outline btn-sm" onclick="setJobStatus(${job.id}, 'saved')" title="Save job">Save</button>`
-        : `<button class="btn btn-outline btn-sm" onclick="setJobStatus(${job.id}, 'discovered')" title="Remove from saved">Saved ✓</button>`
-      }`
+           ? `<button class="btn btn-outline btn-sm" onclick="setJobStatus(${job.id}, 'saved')">Save</button>`
+           : `<button class="btn btn-outline btn-sm" onclick="setJobStatus(${job.id}, 'discovered')">Saved ✓</button>`
+         }
+         <button class="btn btn-outline btn-sm btn-generate-ats" onclick="tailorAndOpenAtsResume(${job.id})">Prepare</button>`
     }
       </div>
       <div class="secondary-actions-group">
-        <button class="btn btn-ghost btn-sm btn-drawer-inspect" onclick="openDetailDrawerForJob(${job.id})" title="Inspect full job description &amp; eligibility">Details</button>
-        <details class="card-more-menu">
-          <summary class="btn btn-ghost btn-sm" aria-label="More actions">More ▾</summary>
-          <div class="card-more-dropdown">
-            ${isAlreadyApplied
-              ? `<button type="button" class="card-more-item" onclick="switchWorkspaceView('applications')">View in Applied Jobs</button>
-                 <button type="button" class="card-more-item" onclick="undoSubmittedManually(${job.id})">Undo Submitted</button>`
-              : `<button type="button" class="card-more-item" onclick="markJobSubmittedManually(${job.id})">Mark as Submitted</button>`
-            }
-            <button type="button" class="card-more-item" onclick="dismissJobCard(${job.id})">Hide from View</button>
-          </div>
-        </details>
+        <button class="btn btn-ghost btn-sm btn-drawer-inspect" onclick="openDetailDrawerForJob(${job.id})">Details</button>
       </div>
     </div>
   `;
@@ -1818,7 +1819,9 @@ window.switchWorkspaceView = function (viewId, updateHash = true) {
     'intelligence': 'viewIntelligence',
     'profile': 'viewProfile',
     'settings': 'viewSettings',
-    'agent-tasks': 'viewAgentTasks'
+    'agent-tasks': 'viewAgentTasks',
+    'linkedin-networking': 'viewLinkedInNetworking',
+    'startup-radar': 'viewStartupRadar'
   };
 
   const targetContainerId = viewMap[viewId] || 'viewJobs';
@@ -1853,6 +1856,14 @@ window.switchWorkspaceView = function (viewId, updateHash = true) {
     loadAndRenderResumeStudioView();
   } else if (viewId === 'agent-tasks') {
     loadAndRenderAgentTasksView();
+  } else if (viewId === 'linkedin-networking') {
+    if (typeof loadAndRenderLinkedInNetworkingView === 'function') {
+      loadAndRenderLinkedInNetworkingView();
+    }
+  } else if (viewId === 'startup-radar') {
+    if (typeof loadAndRenderStartupRadarView === 'function') {
+      loadAndRenderStartupRadarView();
+    }
   }
 
   // 4. Update URL Hash
@@ -2625,6 +2636,21 @@ window.openDetailDrawerForJob = async function (jobId, defaultTab = 'overview') 
   }
 };
 
+window.archiveJdSnapshot = async function (jobId) {
+  try {
+    const resp = await fetch(`/api/jobs/${jobId}/snapshot`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: true })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Failed to archive JD snapshot');
+    if (typeof showToast === 'function') showToast('Full JD snapshot archived for interview prep!', 'success');
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  }
+};
+
 window.closeDetailDrawer = function () {
   const drawer = document.getElementById('detailDrawer');
   const backdrop = document.getElementById('drawerBackdrop');
@@ -2668,12 +2694,22 @@ async function renderDrawerTab(job, tab = 'overview') {
       </div>
 
       <!-- Evaluation & Match Score Breakdown -->
-      <div style="background: rgba(15, 23, 42, 0.4); border: 1px solid var(--border); border-radius: 8px; padding: 14px;">
+      <div style="background: var(--surface-alt, var(--surface)); border: 1px solid var(--border); border-radius: 8px; padding: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
           <h4 style="font-size: 13px; color: var(--primary); text-transform: uppercase; margin: 0;">Evaluation Trail & Scoring Breakdown</h4>
-          <span style="font-size: 13px; font-weight: 700; color: #4ade80;">Overall Match: ${job.score || 0}/100</span>
+          <span style="font-size: 13px; font-weight: 700; color: var(--success);">Overall Match: ${job.score || 0}/100</span>
         </div>
-        <p style="font-size: 13px; line-height: 1.5; color: #f1f5f9; margin-bottom: 12px;">${escapeHtml(job.summary_reason || 'Candidate alignment evaluated against verified profile.')}</p>
+        <p style="font-size: 13px; line-height: 1.5; color: var(--text-main); margin-bottom: 12px;">${escapeHtml(job.summary_reason || 'Candidate alignment evaluated against verified profile.')}</p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:8px 10px; border:1px solid var(--border); border-radius:8px; margin-bottom:12px; font-size:12px;">
+          <span>
+            <strong>Provenance:</strong>
+            Source: <code>${escapeHtml(job.source || 'unavailable')}</code> (${srcConfPercent}% confidence) &middot;
+            Posted: <strong>${escapeHtml(postDate)}</strong> &middot;
+            Work Mode: <strong>${escapeHtml(job.work_mode || 'inferred/onsite')}</strong> &middot;
+            Type: <strong>${escapeHtml(job.employment_type || 'inferred/full_time')}</strong>
+          </span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="archiveJdSnapshot(${job.id})">Archive Full JD</button>
+        </div>
         
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; font-size: 11px;">
           <div style="background: var(--surface); padding: 8px; border-radius: 6px; text-align: center; border: 1px solid var(--border);">
@@ -6324,159 +6360,799 @@ window.renderBatchSessionActiveView = function (session) {
   `;
 };
 
-// Recruiter Hub — Contact Discovery & Outreach View Controller
+// Phase 22: Centralized Contacts & Outreach Hub State & Controller
+window.contactsHubState = window.contactsHubState || {
+  statusTab: 'all',
+  search: '',
+  company: '',
+  contactType: '',
+  source: '',
+  emailFilter: 'all',
+  viewMode: 'list' // 'list' | 'companies'
+};
+
+window.runContactsDiscoverySweepFromUi = async function (forceRefresh = false) {
+  const btn = document.getElementById('runContactSweepBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Running Contact Sweep...';
+  }
+  try {
+    const resp = await fetch('/api/recruiter-hub/sweep', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ maxCompanies: 15, forceRefresh, generateDrafts: true })
+    });
+    const data = await resp.json();
+    if (!data.success) throw new Error(data.error);
+    const r = data.report;
+    if (typeof showToast === 'function') {
+      showToast(`Contact Sweep: ${r.contactsImported} new, ${r.contactsUpdatedOrDeduplicated} updated across ${r.companiesSelected} companies`, 'success');
+    }
+    await loadAndRenderContactsView();
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(`Sweep error: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Run Contact Discovery Sweep';
+    }
+  }
+};
+
+window.setContactsTab = function (tab) {
+  window.contactsHubState.statusTab = tab;
+  window.contactsHubState.viewMode = 'list';
+  loadAndRenderContactsView();
+};
+
+window.toggleContactsViewMode = function (mode) {
+  window.contactsHubState.viewMode = mode;
+  loadAndRenderContactsView();
+};
+
+window.applyContactsFilterChange = function () {
+  window.contactsHubState.search = document.getElementById('contactsSearchInput')?.value || '';
+  window.contactsHubState.company = document.getElementById('contactsCompanyFilter')?.value || '';
+  window.contactsHubState.contactType = document.getElementById('contactsTypeFilter')?.value || '';
+  window.contactsHubState.source = document.getElementById('contactsSourceFilter')?.value || '';
+  window.contactsHubState.emailFilter = document.getElementById('contactsEmailFilter')?.value || 'all';
+  loadAndRenderContactsView();
+};
+
 window.loadAndRenderContactsView = async function () {
   const container = document.getElementById('contactsViewBody');
   if (!container) return;
-  container.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted);">Loading Recruiter Hub contacts...</div>`;
+  const st = window.contactsHubState;
+
+  const qs = new URLSearchParams();
+  if (st.statusTab) qs.set('statusTab', st.statusTab);
+  if (st.search) qs.set('search', st.search);
+  if (st.company) qs.set('company', st.company);
+  if (st.contactType) qs.set('contactType', st.contactType);
+  if (st.source) qs.set('source', st.source);
+  if (st.emailFilter) qs.set('emailFilter', st.emailFilter);
 
   try {
-    const res = await fetch('/api/recruiter-hub/contacts').then(r => r.json());
+    const res = await fetch(`/api/recruiter-hub/contacts?${qs.toString()}`).then(r => r.json());
+    if (!res.success) throw new Error(res.error || 'Failed to load contacts');
     const contacts = res.contacts || [];
+    const stats = res.stats || {};
+    const companies = res.companies || [];
+    const opts = res.filterOptions || {};
 
-    const rows = contacts.map(c => {
-      const linkedInUrl = c.profile_url || `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${c.company} ${c.role || 'Recruiter'}`)}`;
-      return `
-      <tr class="app-table-row">
-        <td class="app-table-cell">
-          <strong>${escapeHtml(c.name || 'Hiring Contact')}</strong>
-          <div class="app-row-company">${escapeHtml(c.role || 'Recruiter')} &middot; Score ${Math.round(c.relevance_score || 0)}</div>
-          <a href="${escapeHtml(linkedInUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 11px; color: var(--primary-light);">${c.profile_url ? 'LinkedIn Profile ↗' : 'LinkedIn Search ↗'}</a>
-        </td>
-        <td class="app-table-cell">
-          <strong>${escapeHtml(c.company)}</strong>
-          ${c.job_title ? `<div class="app-row-company">${escapeHtml(c.job_title)}</div>` : ''}
-        </td>
-        <td class="app-table-cell">
-          ${c.email ? `<span>${escapeHtml(c.email)}</span>` : '<span style="color: var(--text-muted);">Not found</span>'}
-          <div class="app-row-company">${escapeHtml(c.email_evidence || c.verification_status || 'Unverified')}</div>
-        </td>
-        <td class="app-table-cell"><span class="verif-chip">${escapeHtml(c.verification_status)}</span></td>
-        <td class="app-table-cell">
-          <div>${escapeHtml(c.discovery_source || 'Public')}</div>
-          ${c.last_contact_date ? `<div class="app-row-company">Sent ${escapeHtml(String(c.last_contact_date).slice(0, 10))}</div>` : ''}
-        </td>
-        <td class="app-table-cell">
-          <select class="app-table-stage-select" onchange="updateOutreachStatusFromHub(${c.id}, this.value)">
-            ${['Not Contacted', 'Draft', 'Approved', 'Sent', 'Reply Received', 'Follow-up Due', 'No Response', 'Closed'].map(st => `<option value="${st}" ${c.outreach_status === st ? 'selected' : ''}>${st}</option>`).join('')}
-          </select>
-        </td>
-        <td class="app-table-cell" style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="openOutreachComposer(${c.id}, 'email', ${c.job_id || 'null'})">Draft Email</button>
-          <button class="btn btn-outline btn-sm" onclick="openOutreachComposer(${c.id}, 'linkedin_message', ${c.job_id || 'null'})">LinkedIn Msg</button>
-        </td>
-      </tr>
-    `;
-    }).join('');
+    const tabs = [
+      { id: 'all', label: `All (${stats.totalContacts || 0})` },
+      { id: 'not_contacted', label: `Not Contacted (${stats.notContacted || 0})` },
+      { id: 'contacted', label: `Contacted (${stats.contacted || 0})` },
+      { id: 'awaiting_reply', label: `Awaiting Reply (${stats.awaitingReply || 0})` },
+      { id: 'replied', label: `Replied (${stats.replied || 0})` },
+      { id: 'follow_up_due', label: `Follow-up Due (${stats.followUpDue || 0})` },
+      { id: 'referrals', label: `Referral Opportunities (${stats.referralOpportunities || 0})` },
+      { id: 'archived', label: 'Archived' }
+    ];
 
-    container.innerHTML = `
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-        <div style="font-size: 13px; color: var(--text-muted);">
-          Showing ${contacts.length} stored hiring contact(s). Unverified emails are never labeled Verified.
+    const statsHtml = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin-bottom:12px;">
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Total Contacts</div>
+          <div style="font-size:18px; font-weight:700;">${stats.totalContacts || 0}</div>
         </div>
-        <button class="btn btn-primary btn-sm" onclick="openManualContactForm()">+ Add Verified Contact</button>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Not Contacted</div>
+          <div style="font-size:18px; font-weight:700;">${stats.notContacted || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Contacted</div>
+          <div style="font-size:18px; font-weight:700;">${stats.contacted || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Awaiting Reply</div>
+          <div style="font-size:18px; font-weight:700;">${stats.awaitingReply || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Replied</div>
+          <div style="font-size:18px; font-weight:700;">${stats.replied || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Follow-up Due</div>
+          <div style="font-size:18px; font-weight:700;">${stats.followUpDue || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Referrals</div>
+          <div style="font-size:18px; font-weight:700;">${stats.referralOpportunities || 0}</div>
+        </div>
+        <div style="padding:10px; border:1px solid var(--border); border-radius:8px;">
+          <div style="font-size:11px; color:var(--text-muted);">Found Today</div>
+          <div style="font-size:18px; font-weight:700;">${stats.foundToday || 0}</div>
+        </div>
       </div>
-      ${contacts.length > 0 ? `
+    `;
+
+    const toolbarHtml = `
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="runContactSweepBtn" class="btn btn-primary btn-sm" onclick="runContactsDiscoverySweepFromUi(false)">Run Contact Discovery Sweep</button>
+          <button class="btn btn-outline btn-sm" onclick="openManualContactForm()">+ Add Contact</button>
+          <button class="btn ${st.viewMode === 'companies' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="toggleContactsViewMode('${st.viewMode === 'companies' ? 'list' : 'companies'}')">${st.viewMode === 'companies' ? 'Show Contact List' : `Group by Company (${companies.length})`}</button>
+        </div>
+        <div style="font-size:12px; color:var(--text-muted);">Manual send only &middot; Unverified emails never marked Verified</div>
+      </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        ${tabs.map(t => `<button class="filter-tab ${st.statusTab === t.id && st.viewMode === 'list' ? 'active' : ''}" onclick="setContactsTab('${t.id}')">${escapeHtml(t.label)}</button>`).join('')}
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:12px;">
+        <input id="contactsSearchInput" type="text" class="refinement-text-input" placeholder="Search name, company, title, job, email..." value="${escapeHtml(st.search)}" onkeydown="if(event.key==='Enter') applyContactsFilterChange()" />
+        <select id="contactsCompanyFilter" class="filter-select" onchange="applyContactsFilterChange()">
+          <option value="">All Companies</option>
+          ${(opts.companies || []).map(co => `<option value="${escapeHtml(co)}" ${st.company === co ? 'selected' : ''}>${escapeHtml(co)}</option>`).join('')}
+        </select>
+        <select id="contactsTypeFilter" class="filter-select" onchange="applyContactsFilterChange()">
+          <option value="">All Contact Types</option>
+          ${(opts.contactTypes || []).map(ct => `<option value="${escapeHtml(ct)}" ${st.contactType === ct ? 'selected' : ''}>${escapeHtml(ct)}</option>`).join('')}
+        </select>
+        <select id="contactsSourceFilter" class="filter-select" onchange="applyContactsFilterChange()">
+          <option value="">All Sources</option>
+          ${(opts.sources || []).map(src => `<option value="${escapeHtml(src)}" ${st.source === src ? 'selected' : ''}>${escapeHtml(src)}</option>`).join('')}
+        </select>
+        <select id="contactsEmailFilter" class="filter-select" onchange="applyContactsFilterChange()">
+          <option value="all" ${st.emailFilter === 'all' ? 'selected' : ''}>All Email States</option>
+          <option value="has_email" ${st.emailFilter === 'has_email' ? 'selected' : ''}>Has Public Email</option>
+          <option value="no_email" ${st.emailFilter === 'no_email' ? 'selected' : ''}>No Email Found</option>
+        </select>
+        <button class="btn btn-outline btn-sm" onclick="applyContactsFilterChange()">Apply Filters</button>
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (st.viewMode === 'companies') {
+      const companyRows = companies.map(co => `
+        <tr class="app-table-row">
+          <td class="app-table-cell"><strong>${escapeHtml(co.company)}</strong></td>
+          <td class="app-table-cell">${co.totalContacts}</td>
+          <td class="app-table-cell">${co.employees}</td>
+          <td class="app-table-cell">${co.recruiters}</td>
+          <td class="app-table-cell">${co.managers}</td>
+          <td class="app-table-cell">${co.contacted}</td>
+          <td class="app-table-cell">${co.notContacted}</td>
+          <td class="app-table-cell">${co.jobsCount}</td>
+          <td class="app-table-cell">
+            <button class="btn btn-outline btn-sm" onclick="window.contactsHubState.company='${escapeHtml(co.company)}'; toggleContactsViewMode('list');">View Contacts</button>
+          </td>
+        </tr>
+      `).join('');
+      bodyHtml = companies.length > 0 ? `
+        <div class="app-table-scroll-wrap">
+          <table class="applications-clean-table">
+            <thead><tr><th>Company</th><th>Total</th><th>Employees</th><th>Recruiters</th><th>Managers</th><th>Contacted</th><th>Not Contacted</th><th>Jobs</th><th>Actions</th></tr></thead>
+            <tbody>${companyRows}</tbody>
+          </table>
+        </div>
+      ` : `<div class="empty-pipeline-notice"><h4>No companies with contacts yet</h4></div>`;
+    } else if (contacts.length > 0) {
+      window._cachedHubContacts = {};
+      contacts.forEach(c => { window._cachedHubContacts[c.id] = c; });
+
+      const rows = contacts.map(c => {
+        const liUrl = c.profile_url || `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${c.company} ${c.role || 'Software Engineer'}`)}`;
+        const assocJobsHtml = (c.associatedJobs || []).slice(0, 2).map(j => escapeHtml(j.title)).join(', ') || (c.job_title ? escapeHtml(c.job_title) : 'Company-level');
+        const extraJobs = (c.associatedJobs || []).length > 2 ? ` +${c.associatedJobs.length - 2}` : '';
+        return `
+        <tr class="app-table-row">
+          <td class="app-table-cell">
+            <strong>${escapeHtml(c.name || 'Hiring Contact')}</strong>
+            ${c.alreadyContacted ? `<span class="verif-chip" style="margin-left:4px; font-size:10px;">Already Contacted</span>` : ''}
+            <div class="app-row-company">${escapeHtml(c.role || 'Recruiter')} &middot; ${escapeHtml(c.contact_type || 'Recruiter')} &middot; Score ${Math.round(c.relevance_score || 0)}</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">
+              <a href="${escapeHtml(liUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 11px; color: var(--primary-light);">${c.profile_url ? 'Profile ↗' : 'LinkedIn Search ↗'}</a>
+              ${c.profile_url ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:0 4px; font-size:11px;" onclick="navigator.clipboard.writeText('${escapeHtml(c.profile_url)}'); showToast?.('Profile URL copied','success')">Copy URL</button>` : ''}
+            </div>
+          </td>
+          <td class="app-table-cell">
+            <strong>${escapeHtml(c.company)}</strong>
+            <div class="app-row-company">${assocJobsHtml}${extraJobs}</div>
+          </td>
+          <td class="app-table-cell">
+            ${c.email ? `<span>${escapeHtml(c.email)}</span> <button type="button" class="btn btn-ghost btn-sm" style="padding:0 4px; font-size:11px;" onclick="navigator.clipboard.writeText('${escapeHtml(c.email)}'); showToast?.('Email copied','success')">Copy</button>` : '<span style="color: var(--text-muted);">Unknown</span>'}
+            <div class="app-row-company">${escapeHtml(c.email_evidence || c.verification_status || 'Unverified')}</div>
+          </td>
+          <td class="app-table-cell">
+            <div>${escapeHtml(c.discovery_source || 'Public')}</div>
+            <div class="app-row-company">${escapeHtml(String(c.date_discovered || c.research_timestamp || '').slice(0, 10) || 'Today')}</div>
+          </td>
+          <td class="app-table-cell">
+            <div><span class="verif-chip">${escapeHtml(c.outreach_status)}</span></div>
+            ${c.last_contact_date ? `<div class="app-row-company">Contacted ${escapeHtml(String(c.last_contact_date).slice(0, 10))}</div>` : ''}
+            ${c.follow_up_date ? `<div class="app-row-company">Follow-up ${escapeHtml(String(c.follow_up_date).slice(0, 10))}</div>` : ''}
+          </td>
+          <td class="app-table-cell">
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" onclick="openOutreachComposer(${c.id}, 'linkedin_message', ${c.job_id || 'null'})">Draft LinkedIn</button>
+              <button class="btn btn-outline btn-sm" onclick="openOutreachComposer(${c.id}, 'email', ${c.job_id || 'null'})">Draft Email</button>
+              <button class="btn btn-outline btn-sm" onclick="openMarkContactedModal(${c.id})">Mark Contacted</button>
+              <button class="btn btn-ghost btn-sm" onclick="openContactDetailModal(${c.id})">Details</button>
+              <button class="btn btn-ghost btn-sm" onclick="archiveContactFromHub(${c.id}, ${!c.archived})">${c.archived ? 'Restore' : 'Archive'}</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join('');
+
+      bodyHtml = `
         <div class="app-table-scroll-wrap">
           <table class="applications-clean-table">
             <thead>
               <tr>
-                <th>Contact &amp; Role</th>
-                <th>Company &amp; Job</th>
-                <th>Email</th>
-                <th>Verification</th>
-                <th>Source</th>
-                <th>Outreach Status</th>
+                <th>Contact &amp; Type</th>
+                <th>Company &amp; Associated Jobs</th>
+                <th>Email &amp; Evidence</th>
+                <th>Source &amp; Found</th>
+                <th>Status &amp; Follow-up</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
-      ` : `
+      `;
+    } else {
+      bodyHtml = `
         <div class="empty-pipeline-notice">
-          <h4>No recruiter contacts saved yet</h4>
-          <p style="color: var(--text-muted); font-size: 13px;">Click <strong>Find Recruiter</strong> on any job card or sync your Gmail Inbox to discover and track verified hiring contacts.</p>
+          <h4>No contacts match this view</h4>
+          <p style="color: var(--text-muted); font-size: 13px;">Click <strong>Run Contact Discovery Sweep</strong> above to discover recruiters and engineering contacts across your saved &amp; high-fit jobs.</p>
         </div>
-      `}
+      `;
+    }
+
+    container.innerHTML = `${statsHtml}${toolbarHtml}${bodyHtml}`;
+  } catch (err) {
+    container.innerHTML = `<div style="color: #f87171; padding: 20px;">Failed to load Contacts &amp; Outreach: ${escapeHtml(err.message)}</div>`;
+  }
+};
+
+window.openMarkContactedModal = function (contactId) {
+  const c = (window._cachedHubContacts || {})[contactId];
+  const warningHtml = c && c.alreadyContacted ? `
+    <div style="padding:10px; background:rgba(245,158,11,0.12); border:1px solid #f59e0b; border-radius:6px; font-size:12px;">
+      <strong>Already Contacted</strong> (${escapeHtml(c.outreach_status)}${c.last_contact_date ? ` on ${escapeHtml(String(c.last_contact_date).slice(0, 10))}` : ''}). Confirm below only if you intentionally reached out again.
+    </div>
+  ` : '';
+
+  openModal('Log Manual Outreach', `
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      ${warningHtml}
+      <div style="font-size:13px;"><strong>${escapeHtml(c?.name || `Contact #${contactId}`)}</strong> &mdash; ${escapeHtml(c?.company || '')}</div>
+      <label style="font-size:12px; font-weight:600;">Outreach Method</label>
+      <select id="mcMethod" class="filter-select">
+        <option value="linkedin_connection">LinkedIn connection request sent</option>
+        <option value="linkedin_message" selected>LinkedIn message sent</option>
+        <option value="email">Email sent</option>
+        <option value="other">Other</option>
+      </select>
+      <label style="font-size:12px; font-weight:600;">Follow-up Date (optional)</label>
+      <input type="date" id="mcFollowUp" class="refinement-text-input" />
+      <label style="font-size:12px; font-weight:600;">Notes (optional)</label>
+      <textarea id="mcNotes" rows="3" class="refinement-text-input" placeholder="e.g. Sent Stage 1 intro regarding Java Developer role"></textarea>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button class="btn btn-outline btn-sm" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary btn-sm" onclick="submitMarkContacted(${contactId}, ${Boolean(c?.alreadyContacted)})">Confirm Contacted</button>
+      </div>
+    </div>
+  `);
+};
+
+window.submitMarkContacted = async function (contactId, force = false) {
+  const method = document.getElementById('mcMethod')?.value || 'linkedin_message';
+  const followUpDate = document.getElementById('mcFollowUp')?.value || null;
+  const notes = document.getElementById('mcNotes')?.value || '';
+  const resp = await fetch(`/api/recruiter-hub/contacts/${contactId}/mark-contacted`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ method, followUpDate, notes, force })
+  });
+  const data = await resp.json();
+  closeModal();
+  if (data.success) {
+    if (typeof showToast === 'function') showToast('Outreach logged!', 'success');
+    loadAndRenderContactsView();
+  }
+};
+
+window.openContactDetailModal = function (contactId) {
+  const c = (window._cachedHubContacts || {})[contactId];
+  if (!c) return;
+  const historyHtml = (c.contactHistory || []).slice().reverse().map(h => `
+    <div style="font-size:12px; padding:6px 0; border-bottom:1px solid var(--border);">
+      <strong>${escapeHtml(h.event || 'activity')}</strong> &middot; <span style="color:var(--text-muted);">${escapeHtml(String(h.timestamp || '').slice(0, 19).replace('T', ' '))}</span>
+      ${h.notes ? `<div style="color:var(--text-muted);">${escapeHtml(h.notes)}</div>` : ''}
+    </div>
+  `).join('') || '<div style="font-size:12px; color:var(--text-muted);">No activity yet.</div>';
+
+  const jobsHtml = (c.associatedJobs || []).map(j => `<li>${escapeHtml(j.title)}</li>`).join('') || '<li>Company-level contact</li>';
+
+  openModal(`Contact Details — ${c.name}`, `
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <div style="font-size:13px;"><strong>${escapeHtml(c.role)}</strong> at <strong>${escapeHtml(c.company)}</strong> (${escapeHtml(c.contact_type || 'Recruiter')})</div>
+      <div>
+        <div style="font-size:12px; font-weight:600; margin-bottom:4px;">Associated Jobs</div>
+        <ul style="margin:0; padding-left:18px; font-size:12px;">${jobsHtml}</ul>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <div>
+          <label style="font-size:11px; font-weight:600;">Status</label>
+          <select id="cdStatus" class="filter-select">
+            ${['Not Contacted', 'Connection Request Sent', 'Message Sent', 'Email Sent', 'Contacted', 'Awaiting Reply', 'Replied', 'Follow-up Due', 'Referral Received', 'Not Interested', 'Archived'].map(s => `<option value="${s}" ${c.outreach_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11px; font-weight:600;">Follow-up Date</label>
+          <input type="date" id="cdFollowUp" class="refinement-text-input" value="${escapeHtml(String(c.follow_up_date || '').slice(0, 10))}" />
+        </div>
+      </div>
+      <label style="font-size:11px; font-weight:600;">Notes</label>
+      <textarea id="cdNotes" rows="3" class="refinement-text-input">${escapeHtml(c.notes || '')}</textarea>
+      <button class="btn btn-primary btn-sm" onclick="saveContactDetailUpdates(${c.id})">Save Updates</button>
+      <div>
+        <div style="font-size:12px; font-weight:600; margin-bottom:4px;">Activity History</div>
+        <div style="max-height:160px; overflow-y:auto;">${historyHtml}</div>
+      </div>
+    </div>
+  `);
+};
+
+window.saveContactDetailUpdates = async function (contactId) {
+  const outreachStatus = document.getElementById('cdStatus')?.value;
+  const followUpDate = document.getElementById('cdFollowUp')?.value || null;
+  const notes = document.getElementById('cdNotes')?.value || '';
+  await fetch(`/api/recruiter-hub/contacts/${contactId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ outreachStatus, followUpDate, notes })
+  });
+  closeModal();
+  if (typeof showToast === 'function') showToast('Contact updated!', 'success');
+  loadAndRenderContactsView();
+};
+
+window.archiveContactFromHub = async function (contactId, archived = true) {
+  await fetch(`/api/recruiter-hub/contacts/${contactId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ archived, outreachStatus: archived ? 'Archived' : 'Not Contacted' })
+  });
+  if (typeof showToast === 'function') showToast(archived ? 'Contact archived' : 'Contact restored', 'info');
+  loadAndRenderContactsView();
+};
+
+// Phase 23: Daily New Jobs Excel Digest UI
+window.refreshDigestBadge = async function () {
+  try {
+    const res = await fetch('/api/digest/history').then(r => r.json());
+    const badge = document.getElementById('digestBadgeCount');
+    if (badge && res.latest && res.latest.status === 'success') {
+      badge.textContent = `(${res.latest.job_count})`;
+    }
+  } catch {
+    // Non-fatal
+  }
+};
+
+// Phase 29: Simple Master Job Tracker Modal (Refresh, Download & Safe Sync)
+window.openMasterTrackerModal = async function () {
+  openModal('Master Job Tracker (.xlsx)', `<div style="padding:20px; text-align:center;">Loading Master Job Tracker status...</div>`);
+  try {
+    const res = await fetch('/api/master-tracker/status').then(r => r.json());
+    const c = res.counts || {};
+
+    document.getElementById('modalBody').innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div style="padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--surface-alt, var(--surface));">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase; font-weight:600;">Single Persistent Workbook</div>
+              <strong style="font-size:15px;">${escapeHtml(res.fileName)}</strong> <span class="verif-chip">v${res.fileVersion || 0}</span>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+                Last Updated: <strong>${escapeHtml(res.lastRefreshAtIst || 'Not yet')}</strong>
+              </div>
+              <div style="font-size:12px; margin-top:6px; display:flex; gap:12px; flex-wrap:wrap;">
+                <span>Total Tracked: <strong>${c.totalTracked || 0}</strong></span>
+                <span>New (24h): <strong>${c.new24h || 0}</strong></span>
+                <span>Not Applied: <strong>${c.notApplied || 0}</strong></span>
+                <span>Applied: <strong>${c.applied || 0}</strong></span>
+              </div>
+              <label style="font-size:12px; display:inline-flex; align-items:center; gap:6px; margin-top:10px;">
+                <input type="checkbox" id="mtRunDiscoveryChk" /> Run Job Discovery Sweep before refreshing
+              </label>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="btnRefreshMasterTracker" class="btn btn-primary btn-sm" onclick="triggerRefreshMasterTracker()">Refresh Master Tracker</button>
+              <button type="button" id="btnFilterMyJobs" class="btn btn-outline btn-sm" onclick="triggerFilterMyJobs()">Filter My Jobs</button>
+              ${res.fileExists ? `<a href="/api/master-tracker/download" download class="btn btn-outline btn-sm">Download Master Excel</a>` : ''}
+            </div>
+          </div>
+          <div id="shortlistResultPanel" class="hidden" style="margin-top:12px; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--surface);"></div>
+        </div>
+
+        <div style="padding:14px; border:1px solid var(--border); border-radius:10px;">
+          <strong style="font-size:13px;">Sync Edits Back from Excel (Optional)</strong>
+          <p style="font-size:12px; color:var(--text-muted); margin:4px 0 10px;">
+            Edited <code>Application Status</code> or <code>Application Log</code> notes in <code>CareerOS_Master_Job_Tracker.xlsx</code>? Upload it here to preview and sync safely into CareerOS.
+          </p>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="file" id="masterTrackerUploadInput" accept=".xlsx" style="font-size:12px;" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="previewMasterTrackerUpload()">Preview Sync</button>
+          </div>
+          <div id="masterTrackerSyncPreview" class="hidden" style="margin-top:10px; padding:10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px;"></div>
+        </div>
+      </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div style="color: #f87171; padding: 20px;">Failed to load Recruiter Hub: ${escapeHtml(err.message)}</div>`;
+    document.getElementById('modalBody').innerHTML = `<div style="color:var(--danger);">Failed to load Master Job Tracker: ${escapeHtml(err.message)}</div>`;
+  }
+};
+
+window.triggerFilterMyJobs = async function () {
+  const btn = document.getElementById('btnFilterMyJobs');
+  const panel = document.getElementById('shortlistResultPanel');
+  if (btn) { btn.disabled = true; btn.textContent = 'Filtering...'; }
+  if (panel) {
+    panel.classList.remove('hidden');
+    panel.innerHTML = '<span style="font-size:12.5px; color:var(--text-muted);">Filtering Bengaluru, Hyderabad &amp; Mumbai fresher shortlist...</span>';
+  }
+  try {
+    const resp = await fetch('/api/shortlist/generate', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) throw new Error(data.error || 'Failed to generate shortlist');
+    const c = data.counts || {};
+    if (panel) {
+      panel.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <strong style="font-size:13px;">My Job Shortlist Ready (${c.total || 0} jobs)</strong>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:3px;">
+              Bengaluru: <strong>${c.bengaluru || 0}</strong> &middot;
+              Hyderabad: <strong>${c.hyderabad || 0}</strong> &middot;
+              Mumbai: <strong>${c.mumbai || 0}</strong>
+            </div>
+            <div style="font-size:12px; margin-top:3px;">
+              Apply First: <strong>${c.applyFirst || 0}</strong> &middot;
+              Verify Experience: <strong>${c.verifyExperience || 0}</strong> &middot;
+              Review 0–2 Years: <strong>${c.review02 || 0}</strong>
+            </div>
+          </div>
+          <a href="${escapeHtml(data.downloadUrl || '/api/shortlist/download')}" download class="btn btn-primary btn-sm">Download My Job Shortlist</a>
+        </div>
+      `;
+    }
+    if (typeof showToast === 'function') showToast(`Shortlist ready: ${c.total || 0} target-city roles!`, 'success');
+  } catch (err) {
+    if (panel) panel.innerHTML = `<div style="color:var(--danger); font-size:12.5px;">${escapeHtml(err.message)}</div>`;
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Filter My Jobs'; }
+  }
+};
+
+window.triggerRefreshMasterTracker = async function () {
+  const btn = document.getElementById('btnRefreshMasterTracker');
+  const runDiscovery = Boolean(document.getElementById('mtRunDiscoveryChk')?.checked);
+  if (btn) { btn.disabled = true; btn.textContent = runDiscovery ? 'Scanning & Refreshing...' : 'Refreshing...'; }
+  try {
+    const resp = await fetch('/api/master-tracker/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ runDiscovery })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) throw new Error(data.error || 'Refresh failed');
+    if (typeof showToast === 'function') showToast(`Master Tracker v${data.fileVersion} refreshed (${data.jobsIncluded} jobs, ${data.preservedTrackingFields} edits preserved)!`, 'success');
+    await window.openMasterTrackerModal();
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Refresh Master Excel'; }
+  }
+};
+
+let pendingMasterSyncBase64 = null;
+
+window.previewMasterTrackerUpload = function () {
+  const fileInput = document.getElementById('masterTrackerUploadInput');
+  const file = fileInput?.files?.[0];
+  const previewEl = document.getElementById('masterTrackerSyncPreview');
+  if (!file || !previewEl) {
+    if (typeof showToast === 'function') showToast('Select a .xlsx Master Tracker file first.', 'warning');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      pendingMasterSyncBase64 = reader.result;
+      previewEl.classList.remove('hidden');
+      previewEl.innerHTML = 'Validating workbook and previewing changes...';
+      const resp = await fetch('/api/master-tracker/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileBase64: pendingMasterSyncBase64, commit: false })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.success) throw new Error(data.error || 'Validation failed');
+
+      previewEl.innerHTML = `
+        <div><strong>Sync Preview:</strong> ${data.toUpdateCount} to update &middot; ${data.unchangedCount} unchanged &middot; ${data.invalidRecords?.length || 0} invalid &middot; ${data.missingIds?.length || 0} missing IDs</div>
+        ${data.changes?.length ? `
+          <ul style="margin:8px 0; padding-left:18px;">
+            ${data.changes.slice(0, 8).map(ch => `<li>#${ch.jobId} <strong>${escapeHtml(ch.title)}</strong> @ ${escapeHtml(ch.company)} &rarr; <strong>${escapeHtml(ch.status)}</strong></li>`).join('')}
+          </ul>
+        ` : ''}
+        ${data.toUpdateCount > 0 && !(data.invalidRecords?.length)
+          ? `<button type="button" class="btn btn-primary btn-sm" onclick="commitMasterTrackerUpload()">Confirm &amp; Commit ${data.toUpdateCount} Change(s)</button>`
+          : `<span style="color:var(--text-muted);">No valid changes to commit.</span>`}
+      `;
+    } catch (err) {
+      previewEl.innerHTML = `<div style="color:var(--danger);">${escapeHtml(err.message)}</div>`;
+    }
+  };
+  reader.readAsDataURL(file);
+};
+
+window.commitMasterTrackerUpload = async function () {
+  if (!pendingMasterSyncBase64) return;
+  try {
+    const resp = await fetch('/api/master-tracker/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileBase64: pendingMasterSyncBase64, commit: true })
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.success) throw new Error(data.error || 'Sync commit failed');
+    if (typeof showToast === 'function') showToast(`Synced ${data.committedCount} application record(s) into CareerOS!`, 'success');
+    await window.openMasterTrackerModal();
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  }
+};
+
+window.openDailyDigestModal = async function () {
+  openModal('Daily Job Exports (.xlsx)', `<div style="padding:20px; text-align:center;">Loading Excel digest history...</div>`);
+  try {
+    const res = await fetch('/api/digest/history').then(r => r.json());
+    const latest = res.latest;
+    const history = res.history || [];
+
+    const latestHtml = latest ? `
+      <div style="padding:12px; border:1px solid var(--border); border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div style="font-size:11px; color:var(--text-muted); text-transform:uppercase;">Latest Digest</div>
+          <strong>${escapeHtml(latest.file_name || 'No file')}</strong>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+            Generated: ${escapeHtml(latest.generatedAtIst || latest.created_at)} &middot;
+            Jobs: <strong>${latest.job_count}</strong> &middot;
+            Strong Matches: <strong>${latest.strong_match_count}</strong> &middot;
+            Status: <span class="verif-chip">${escapeHtml(latest.status)}</span>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+            Period: ${escapeHtml(latest.summary?.periodStartIst || latest.period_start)} &rarr; ${escapeHtml(latest.summary?.periodEndIst || latest.period_end)}
+          </div>
+        </div>
+        ${latest.downloadUrl ? `<a href="${escapeHtml(latest.downloadUrl)}" download class="btn btn-primary btn-sm">Download Excel (.xlsx)</a>` : ''}
+      </div>
+    ` : `<div style="padding:12px; border:1px solid var(--border); border-radius:8px; font-size:13px; color:var(--text-muted);">No Excel digest generated yet. Run <code>npm run careeros:daily</code> or click Generate Digest below.</div>`;
+
+    const historyRows = history.map(h => `
+      <tr class="app-table-row">
+        <td class="app-table-cell"><strong>${escapeHtml(h.file_name || '-')}</strong><div class="app-row-company">${escapeHtml(h.export_type)}</div></td>
+        <td class="app-table-cell">${escapeHtml(h.generatedAtIst || h.created_at)}</td>
+        <td class="app-table-cell">${h.job_count} (${h.strong_match_count} strong)</td>
+        <td class="app-table-cell"><span class="verif-chip">${escapeHtml(h.status)}</span></td>
+        <td class="app-table-cell">${h.downloadUrl ? `<a href="${escapeHtml(h.downloadUrl)}" download class="btn btn-outline btn-sm">Download</a>` : '-'}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('modalBody').innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        ${latestHtml}
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; border-top:1px solid var(--border); padding-top:10px;">
+          <select id="digestModeSelect" class="filter-select" style="max-width:220px;">
+            <option value="since_last_digest">Since Last Successful Digest</option>
+            <option value="last_24_hours">Last 24 Hours (Snapshot)</option>
+            <option value="strong_matches_only">Strong Matches Only</option>
+          </select>
+          <button id="btnGenerateDigestManual" class="btn btn-primary btn-sm" onclick="triggerManualDigest()">Generate Digest</button>
+        </div>
+        <div>
+          <h4 style="font-size:13px; margin-bottom:6px;">Export History</h4>
+          ${history.length > 0 ? `
+            <div class="app-table-scroll-wrap">
+              <table class="applications-clean-table">
+                <thead><tr><th>File</th><th>Generated (IST)</th><th>Jobs</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>${historyRows}</tbody>
+              </table>
+            </div>
+          ` : `<p style="font-size:12px; color:var(--text-muted);">No export history yet.</p>`}
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    document.getElementById('modalBody').innerHTML = `<div style="color:#f87171;">Failed to load digest exports: ${escapeHtml(err.message)}</div>`;
+  }
+};
+
+window.triggerManualDigest = async function () {
+  const mode = document.getElementById('digestModeSelect')?.value || 'since_last_digest';
+  const btn = document.getElementById('btnGenerateDigestManual');
+  if (btn) { btn.disabled = true; btn.textContent = 'Generating...'; }
+  try {
+    const resp = await fetch('/api/digest/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+    const data = await resp.json();
+    if (data.exportStatus === 'no_new_jobs') {
+      if (typeof showToast === 'function') showToast('No newly discovered eligible jobs since last digest.', 'info');
+    } else if (data.success) {
+      if (typeof showToast === 'function') showToast(`Excel digest ready: ${data.jobCount} jobs exported!`, 'success');
+    } else {
+      if (typeof showToast === 'function') showToast(`Digest failed: ${data.error}`, 'error');
+    }
+    await window.refreshDigestBadge();
+    await window.openDailyDigestModal();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Generate Digest'; }
   }
 };
 
 window.openFindRecruiterModal = async function (jobId) {
-  openModal('Recruiter Hub — Contact Discovery', `<div style="padding: 20px; text-align: center;">Running controlled contact discovery for Job #${jobId}...</div>`);
+  openModal('Find People & Referral', `<div style="padding: 20px; text-align: center;">Preparing job-specific people &amp; referral discovery for Job #${jobId}...</div>`);
   try {
     const resp = await fetch(`/api/recruiter-hub/discover/${jobId}`, { method: 'POST' });
     const data = await resp.json();
     if (!data.success) throw new Error(data.error);
 
     const contactsHtml = (data.contacts || []).map(c => {
-      const liUrl = c.profile_url || `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${c.company} ${c.role || 'Recruiter'}`)}`;
+      const liUrl = c.profile_url || `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${c.company} ${c.role || 'Software Engineer'}`)}`;
       return `
       <div style="padding: 10px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
         <div>
           <strong>${escapeHtml(c.name)}</strong> (${escapeHtml(c.role)}) &middot; <span style="font-size:11px; color:var(--text-muted);">Relevance ${Math.round(c.relevance_score || 0)}/100</span><br>
-          <span style="font-size: 12px; color: var(--text-muted);">${c.email ? escapeHtml(c.email) : 'No public email found'} &middot; Evidence: <strong>${escapeHtml(c.email_evidence || c.verification_status)}</strong> &middot; Source: ${escapeHtml(c.discovery_source)}</span><br>
+          <span style="font-size: 12px; color: var(--text-muted);">${c.email ? escapeHtml(c.email) : 'No public email found'} &middot; Status: <strong>${escapeHtml(c.email_evidence || c.verification_status)}</strong> &middot; Source: ${escapeHtml(c.discovery_source)}</span><br>
           <a href="${escapeHtml(liUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 11px; color: var(--primary-light);">${c.profile_url ? 'Open LinkedIn Profile ↗' : 'Search on LinkedIn ↗'}</a>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="openOutreachComposer(${c.id}, 'email', ${jobId})">Draft Email</button>
-          <button class="btn btn-outline btn-sm" onclick="openOutreachComposer(${c.id}, 'linkedin_message', ${jobId})">LinkedIn Msg</button>
+          <button class="btn btn-primary btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_1_connect', 'linkedin', '${escapeHtml(c.name)}', '${escapeHtml(c.role || 'Employee')}')">Stage 1</button>
+          <button class="btn btn-outline btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_3_referral', 'linkedin', '${escapeHtml(c.name)}', '${escapeHtml(c.role || 'Employee')}')">Referral</button>
+          <button class="btn btn-outline btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_3_referral', 'email', '${escapeHtml(c.name)}', '${escapeHtml(c.role || 'Employee')}')">Email</button>
         </div>
       </div>
     `;
     }).join('');
 
-    const linksHtml = (data.searchLinks || []).map(l => `
-      <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">${escapeHtml(l.label)} ↗</a>
-    `).join('');
-
-    document.getElementById('modalBody').innerHTML = `
-      <div style="display: flex; flex-direction: column; gap: 14px;">
-        <div>
-          <strong>${escapeHtml(data.job.title)}</strong> &mdash; ${escapeHtml(data.job.company)}
-        </div>
-        <div>
-          <h4 style="margin-bottom: 8px; font-size: 13px;">Discovered &amp; Saved Contacts</h4>
-          ${contactsHtml || `<p style="font-size: 12px; color: var(--text-muted);">No verified contact found in local inbox yet. Use the public discovery links below or add a verified contact manually.</p>`}
-        </div>
-        <div>
-          <h4 style="margin-bottom: 8px; font-size: 13px;">Controlled Public Discovery Links</h4>
-          <div style="display: flex; flex-wrap: wrap; gap: 8px;">${linksHtml}</div>
-        </div>
-        <div style="border-top: 1px solid var(--border); padding-top: 12px;">
-          <h4 style="margin-bottom: 8px; font-size: 13px;">Add Found Contact (Never Auto-Guessed)</h4>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px;">
-            <input type="text" id="rcAddName" class="refinement-text-input" placeholder="Contact Name" />
-            <input type="text" id="rcAddRole" class="refinement-text-input" placeholder="Role (e.g. Technical Recruiter)" />
-            <input type="email" id="rcAddEmail" class="refinement-text-input" placeholder="Public Email (optional)" />
-            <select id="rcAddVerif" class="filter-select">
-              <option value="Unverified">Unverified</option>
-              <option value="Probable">Probable</option>
-              <option value="Verified">Verified</option>
-              <option value="Unavailable">Unavailable</option>
-            </select>
-          </div>
-          <button class="btn btn-primary btn-sm" style="margin-top: 8px;" onclick="saveFoundRecruiter(${jobId}, '${escapeHtml(data.job.company)}')">Save Contact</button>
+    const sc = data.searchShortcuts || {};
+    const renderShortcutGroup = (title, items) => !items || items.length === 0 ? '' : `
+      <div style="margin-bottom: 8px;">
+        <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase;">${escapeHtml(title)}</div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          ${items.map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">${escapeHtml(l.label)} ↗</a>`).join('')}
         </div>
       </div>
     `;
+
+    const skillsText = (data.job.skills || []).join(', ') || 'Software Engineering';
+
+    document.getElementById('modalBody').innerHTML = `
+      <div style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="padding: 10px; background: var(--bg-soft, rgba(255,255,255,0.03)); border: 1px solid var(--border); border-radius: 6px;">
+          <strong>${escapeHtml(data.job.title)}</strong> &mdash; ${escapeHtml(data.job.company)}
+          <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Skills: ${escapeHtml(skillsText)} &middot; ${escapeHtml(data.job.location || 'India')}</div>
+        </div>
+
+        <div>
+          <h4 style="margin-bottom: 6px; font-size: 13px;">Job-Specific Search Shortcuts (Priority Order)</h4>
+          ${renderShortcutGroup('Priority 1 — Relevant Employees (Java / Tech Team)', sc.priority1Employees)}
+          ${renderShortcutGroup('Priority 2 — Recruiters & Talent Acquisition', sc.priority2Recruiters)}
+          ${renderShortcutGroup('Priority 3 — Engineering Managers & Tech Leads', sc.priority3Managers)}
+          ${renderShortcutGroup('Public Company Domain / Careers', sc.companyDomainSearch)}
+        </div>
+
+        <div>
+          <h4 style="margin-bottom: 6px; font-size: 13px;">Saved &amp; Discovered Contacts</h4>
+          ${contactsHtml || `<p style="font-size: 12px; color: var(--text-muted);">No contacts saved yet. Use the Priority 1–3 shortcuts above or save a contact below.</p>`}
+        </div>
+
+        <div style="border-top: 1px solid var(--border); padding-top: 10px;">
+          <h4 style="margin-bottom: 6px; font-size: 13px;">3-Stage Outreach &amp; Referral Drafts (Manual Send Only)</h4>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+            <button class="btn btn-outline btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_1_connect', 'linkedin')">Stage 1: Initial Connection</button>
+            <button class="btn btn-outline btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_2_conversation', 'linkedin')">Stage 2: Conversation</button>
+            <button class="btn btn-outline btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_3_referral', 'linkedin')">Stage 3: Referral Request</button>
+            <button class="btn btn-primary btn-sm" onclick="loadStageOutreachDraft(${jobId}, 'stage_3_referral', 'email')">Email Draft</button>
+          </div>
+          <input type="text" id="stageDraftSubject" class="refinement-text-input" placeholder="Subject" style="margin-bottom:6px;" />
+          <textarea id="stageDraftBody" rows="5" style="width:100%; background:var(--bg); color:var(--text-main); border:1px solid var(--border); border-radius:6px; padding:8px; font-size:12px;"></textarea>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+            <button class="btn btn-outline btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('stageDraftSubject').value); showToast?.('Subject copied', 'success')">Copy Subject</button>
+            <button class="btn btn-primary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('stageDraftBody').value); showToast?.('Message / Email copied', 'success')">Copy Message / Email</button>
+          </div>
+        </div>
+
+        <div style="border-top: 1px solid var(--border); padding-top: 10px;">
+          <h4 style="margin-bottom: 6px; font-size: 13px;">Save Found Contact (Never Auto-Guessed)</h4>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;">
+            <input type="text" id="rcAddName" class="refinement-text-input" placeholder="Full Name" />
+            <input type="text" id="rcAddRole" class="refinement-text-input" placeholder="Title (e.g. Java Developer / Recruiter)" />
+            <input type="url" id="rcAddProfileUrl" class="refinement-text-input" placeholder="LinkedIn Profile URL (optional)" />
+            <input type="email" id="rcAddEmail" class="refinement-text-input" placeholder="Public Email (optional)" />
+            <select id="rcAddVerif" class="filter-select">
+              <option value="Publicly Listed">Publicly sourced</option>
+              <option value="Unverified" selected>Unverified</option>
+              <option value="Estimated">Inferred</option>
+              <option value="Verified">Verified</option>
+              <option value="Unavailable">Unknown</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" style="margin-top: 8px;" onclick="saveFoundRecruiter(${jobId}, '${escapeHtml(data.job.company)}')">Save Contact</button>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px;">Optional user-operated browser extensions: Apollo, Hunter, Prospeo, Lusha, ContactOut ($0 built-in, no paid APIs).</div>
+        </div>
+      </div>
+    `;
+    loadStageOutreachDraft(jobId, 'stage_1_connect', 'linkedin');
   } catch (err) {
     document.getElementById('modalBody').innerHTML = `<div style="color: #f87171;">Discovery error: ${escapeHtml(err.message)}</div>`;
   }
 };
 
+window.loadStageOutreachDraft = async function (jobId, stage = 'stage_1_connect', channel = 'linkedin', recipientName = '', contactType = 'Employee') {
+  try {
+    const resp = await fetch('/api/outreach/stage-draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, stage, channel, recipientName, contactType })
+    });
+    const data = await resp.json();
+    if (data.success && data.draft) {
+      const subEl = document.getElementById('stageDraftSubject');
+      const bodyEl = document.getElementById('stageDraftBody');
+      if (subEl) subEl.value = data.draft.subject || '';
+      if (bodyEl) bodyEl.value = data.draft.body || '';
+    }
+  } catch {
+    // Non-fatal
+  }
+};
+
 window.saveFoundRecruiter = async function (jobId, company) {
   const name = document.getElementById('rcAddName')?.value || '';
-  const role = document.getElementById('rcAddRole')?.value || 'Recruiter';
+  const role = document.getElementById('rcAddRole')?.value || 'Employee';
+  const profileUrl = document.getElementById('rcAddProfileUrl')?.value || '';
   const email = document.getElementById('rcAddEmail')?.value || null;
   const verificationStatus = document.getElementById('rcAddVerif')?.value || 'Unverified';
   const resp = await fetch('/api/recruiter-hub/contacts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jobId, company, name, role, email, verificationStatus })
+    body: JSON.stringify({ jobId, company, name, role, profileUrl, email, verificationStatus })
   });
   const data = await resp.json();
   if (data.success) {
@@ -6624,53 +7300,223 @@ window.openJobsPresetStatus = function (statusFilter) {
   performUnifiedSearch();
 };
 
-// Clean Overview Dashboard View (Phase 17: Real SQLite Metrics + Search Session + Source Health)
+// Clean Overview Dashboard View (Phase 25: Real SQLite Metrics, Quick Import, Reminders & Recommendations)
 window.loadAndRenderDashboardView = async function () {
   const container = document.getElementById('dashboardOverviewBody');
   if (!container) return;
   container.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted);">Loading CareerOS overview...</div>`;
 
   try {
-    const [statsRes, appsRes, healthRes] = await Promise.all([
+    const [statsRes, appsRes, reportRes, commsRes, healthRes, mtRes] = await Promise.all([
       fetch('/api/stats').then(r => r.json()).catch(() => ({})),
-      fetch('/api/applications').then(r => r.json()).catch(() => ({ applications: [] })),
-      fetch('/api/sources/health').then(r => r.json()).catch(() => ({ sources: [] }))
+      fetch('/api/applications?limit=8').then(r => r.json()).catch(() => ({ applications: [] })),
+      fetch('/api/applications/report').then(r => r.json()).catch(() => ({ totals: {}, pendingFollowUps: 0, overdueFollowUps: 0, upcomingReminders: [] })),
+      fetch('/api/communications/summary').then(r => r.json()).catch(() => ({ upcomingInterviews: [], pendingReminders: [] })),
+      fetch('/api/sources/health').then(r => r.json()).catch(() => ({ sources: [] })),
+      fetch('/api/master-tracker/status').then(r => r.json()).catch(() => ({ counts: {} }))
     ]);
     const apps = appsRes.applications || [];
     const sources = healthRes.sources || [];
-    const submittedCount = apps.filter(a => ['submitted', 'applied', 'user_submitted'].includes(a.status)).length;
-    const interviewsCount = apps.filter(a => a.status === 'interview').length;
+    const submittedCount = reportRes.totals?.appliedCount ?? apps.filter(a => ['submitted', 'applied', 'user_submitted'].includes(a.status)).length;
+    const interviews = commsRes.upcomingInterviews || [];
+    const reminders = reportRes.upcomingReminders || commsRes.pendingReminders || [];
+    const overdueCount = reportRes.overdueFollowUps || 0;
     const liveSourcesCount = sources.filter(s => s.supportsDirectIngestion && s.enabled).length;
 
+    const recommendations = [];
+    if ((statsRes.recommended || 0) > 0) {
+      recommendations.push({ text: `Review ${statsRes.recommended} Strong Match roles in Find Jobs`, action: `switchWorkspaceView('jobs')`, cta: 'Open Find Jobs' });
+    }
+    if (overdueCount > 0 || reminders.length > 0) {
+      recommendations.push({ text: `${overdueCount > 0 ? `${overdueCount} overdue` : `${reminders.length} pending`} follow-up reminder(s) due`, action: `switchWorkspaceView('applications')`, cta: 'Check Applications' });
+    }
+    if ((statsRes.saved || 0) > 0) {
+      recommendations.push({ text: `Prepare ATS resumes for your ${statsRes.saved} saved target role(s)`, action: `openJobsPresetStatus('saved')`, cta: 'View Saved' });
+    }
+    recommendations.push({ text: `Paste any external job link or JD into Quick Import to check profile match & duplicates`, action: `openImportJobsModal('url')`, cta: '+ Quick Import' });
+
     container.innerHTML = `
-      <div class="batch-validation-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px;">
-        <div class="batch-stat-box"><strong>${statsRes.totalScanned || 0}</strong><span>New &amp; Relevant Jobs</span></div>
+      <div class="batch-validation-grid" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 18px;">
+        <div class="batch-stat-box"><strong>${statsRes.totalScanned || 0}</strong><span>Discovered Jobs</span></div>
         <div class="batch-stat-box stat-ready"><strong>${statsRes.recommended || 0}</strong><span>Strong Matches</span></div>
-        <div class="batch-stat-box"><strong>${statsRes.saved || 0}</strong><span>Saved Jobs</span></div>
-        <div class="batch-stat-box stat-ready"><strong>${submittedCount}</strong><span>Submitted Applications</span></div>
-        <div class="batch-stat-box"><strong>${interviewsCount}</strong><span>Interview Opportunities</span></div>
+        <div class="batch-stat-box"><strong>${submittedCount}</strong><span>Applications</span></div>
+        <div class="batch-stat-box"><strong>${reminders.length}</strong><span>Follow-Up Tasks Due</span></div>
+        <div class="batch-stat-box"><strong>${interviews.length}</strong><span>Upcoming Interviews</span></div>
       </div>
 
-      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 18px;">
-        <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">Daily Search Session</div>
-        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
-          Search Jobs &rarr; Results &rarr; Apply &rarr; Generate ATS Resume &rarr; Find HR &rarr; Submitted
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-bottom: 18px;">
+        <!-- NextHire-inspired Mint Quick Import Card -->
+        <div class="home-quick-import-card">
+          <div class="home-qi-eyebrow">Greenhouse, Lever, Ashby, LinkedIn &amp; Manual</div>
+          <h3 style="margin: 4px 0 6px; font-size: 16px;">Add your own job link or JD</h3>
+          <p style="font-size: 12.5px; color: var(--text-secondary); margin: 0 0 12px;">
+            Extract public job details, parse a pasted JD, or enter manually — with instant match scoring &amp; duplicate detection.
+          </p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" onclick="openImportJobsModal('url')">+ Paste URL</button>
+            <button class="btn btn-outline btn-sm" onclick="openImportJobsModal('jd')">Paste JD</button>
+            <button class="btn btn-outline btn-sm" onclick="openImportJobsModal('manual')">Manual Entry</button>
+          </div>
         </div>
-        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-          <button class="btn btn-primary btn-sm" onclick="switchWorkspaceView('jobs')">Search Jobs</button>
-          <button class="btn btn-outline btn-sm" onclick="openImportJobsModal()">Import Jobs</button>
-          <button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('applications')">Applied (${submittedCount})</button>
-          <button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('contacts')">HR &amp; Referrals</button>
+
+        <!-- Today's Actionable Recommendations -->
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong style="font-size:14px;">Master Job Tracker (${escapeHtml(mtRes.fileName || 'CareerOS_Master_Job_Tracker.xlsx')})</strong>
+            <div style="font-size:12px; color:var(--text-muted);">
+              24h: <strong>${mtRes.counts?.new24h || 0}</strong> &middot;
+              7d: <strong>${mtRes.counts?.new7d || 0}</strong> &middot;
+              30d: <strong>${mtRes.counts?.new30d || 0}</strong> &middot;
+              Not Applied: <strong>${mtRes.counts?.notApplied || 0}</strong> &middot;
+              Applied: <strong>${submittedCount}</strong> &middot;
+              Last Refresh: <strong>${escapeHtml(mtRes.lastRefreshAtIst || 'Not yet')}</strong>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('scanBtn')?.click()">Scan Jobs</button>
+            <button class="btn btn-primary btn-sm" onclick="openMasterTrackerModal()">Refresh Master Excel</button>
+            ${mtRes.fileExists ? `<a href="/api/master-tracker/download" download class="btn btn-outline btn-sm">Download Master Tracker</a>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="openMasterTrackerModal()">Import Excel Changes</button>
+          </div>
         </div>
       </div>
 
-      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px;">
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;">
+          <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">Today's Actionable Recommendations</div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${recommendations.map(rec => `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px;">
+                <span>${escapeHtml(rec.text)}</span>
+                <button class="btn btn-outline btn-sm" onclick="${rec.action}" style="white-space:nowrap;">${escapeHtml(rec.cta)}</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-bottom: 18px;">
+        <!-- Recent Applications -->
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong style="font-size:14px;">Master Job Tracker (${escapeHtml(mtRes.fileName || 'CareerOS_Master_Job_Tracker.xlsx')})</strong>
+            <div style="font-size:12px; color:var(--text-muted);">
+              24h: <strong>${mtRes.counts?.new24h || 0}</strong> &middot;
+              7d: <strong>${mtRes.counts?.new7d || 0}</strong> &middot;
+              30d: <strong>${mtRes.counts?.new30d || 0}</strong> &middot;
+              Not Applied: <strong>${mtRes.counts?.notApplied || 0}</strong> &middot;
+              Applied: <strong>${submittedCount}</strong> &middot;
+              Last Refresh: <strong>${escapeHtml(mtRes.lastRefreshAtIst || 'Not yet')}</strong>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('scanBtn')?.click()">Scan Jobs</button>
+            <button class="btn btn-primary btn-sm" onclick="openMasterTrackerModal()">Refresh Master Excel</button>
+            ${mtRes.fileExists ? `<a href="/api/master-tracker/download" download class="btn btn-outline btn-sm">Download Master Tracker</a>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="openMasterTrackerModal()">Import Excel Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:13px;">Recent Applications</strong>
+            <button class="btn btn-ghost btn-sm" onclick="switchWorkspaceView('applications')">View All</button>
+          </div>
+          ${apps.length === 0
+            ? `<p style="font-size:12.5px; color:var(--text-muted); margin:0;">No applications recorded yet. Save or apply to a role from Find Jobs.</p>`
+            : `<div style="display:flex; flex-direction:column; gap:8px;">
+                ${apps.slice(0, 5).map(a => `
+                  <div onclick="openDetailDrawerForJob(${a.job_id})" style="cursor:pointer; display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px;">
+                    <span><strong>${escapeHtml(a.title || a.job_title || 'Role')}</strong><br><small style="color:var(--text-muted);">${escapeHtml(a.company || a.job_company || '')}</small></span>
+                    <span class="verif-chip verif-verified_active">${escapeHtml((a.status || 'preparing').replace(/_/g, ' '))}</span>
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </div>
+
+        <!-- Follow-Up Reminders & Upcoming Interviews -->
+        <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong style="font-size:14px;">Master Job Tracker (${escapeHtml(mtRes.fileName || 'CareerOS_Master_Job_Tracker.xlsx')})</strong>
+            <div style="font-size:12px; color:var(--text-muted);">
+              24h: <strong>${mtRes.counts?.new24h || 0}</strong> &middot;
+              7d: <strong>${mtRes.counts?.new7d || 0}</strong> &middot;
+              30d: <strong>${mtRes.counts?.new30d || 0}</strong> &middot;
+              Not Applied: <strong>${mtRes.counts?.notApplied || 0}</strong> &middot;
+              Applied: <strong>${submittedCount}</strong> &middot;
+              Last Refresh: <strong>${escapeHtml(mtRes.lastRefreshAtIst || 'Not yet')}</strong>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('scanBtn')?.click()">Scan Jobs</button>
+            <button class="btn btn-primary btn-sm" onclick="openMasterTrackerModal()">Refresh Master Excel</button>
+            ${mtRes.fileExists ? `<a href="/api/master-tracker/download" download class="btn btn-outline btn-sm">Download Master Tracker</a>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="openMasterTrackerModal()">Import Excel Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:13px;">Follow-Up Reminders &amp; Interviews</strong>
+            <span class="verif-chip ${overdueCount > 0 ? 'verif-expired' : 'verif-unverified'}">${overdueCount > 0 ? `${overdueCount} Overdue` : `${reminders.length} Pending`}</span>
+          </div>
+          ${interviews.length > 0 ? `
+            <div style="margin-bottom:10px;">
+              ${interviews.slice(0, 3).map(iv => `
+                <div style="padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px; margin-bottom:6px;">
+                  <strong>Interview: ${escapeHtml(iv.title || iv.company || 'Scheduled')}</strong>
+                  <div style="color:var(--text-muted); font-size:11.5px;">${escapeHtml(iv.start_time || iv.scheduled_at || '')}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          ${reminders.length === 0
+            ? `<p style="font-size:12.5px; color:var(--text-muted); margin:0;">No pending follow-ups. Marking an application as Applied automatically schedules a 7-day follow-up reminder.</p>`
+            : `<div style="display:flex; flex-direction:column; gap:8px;">
+                ${reminders.slice(0, 4).map(r => `
+                  <div style="padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:12.5px; display:flex; justify-content:space-between; gap:8px;">
+                    <span><strong>${escapeHtml(r.title || 'Follow up')}</strong><br><small style="color:var(--text-muted);">${escapeHtml(r.job_company || '')} &middot; Due ${escapeHtml((r.due_date || '').slice(0, 10))}</small></span>
+                  </div>
+                `).join('')}
+              </div>`
+          }
+        </div>
+      </div>
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <strong style="font-size:14px;">Master Job Tracker (${escapeHtml(mtRes.fileName || 'CareerOS_Master_Job_Tracker.xlsx')})</strong>
+            <div style="font-size:12px; color:var(--text-muted);">
+              24h: <strong>${mtRes.counts?.new24h || 0}</strong> &middot;
+              7d: <strong>${mtRes.counts?.new7d || 0}</strong> &middot;
+              30d: <strong>${mtRes.counts?.new30d || 0}</strong> &middot;
+              Not Applied: <strong>${mtRes.counts?.notApplied || 0}</strong> &middot;
+              Applied: <strong>${submittedCount}</strong> &middot;
+              Last Refresh: <strong>${escapeHtml(mtRes.lastRefreshAtIst || 'Not yet')}</strong>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('scanBtn')?.click()">Scan Jobs</button>
+            <button class="btn btn-primary btn-sm" onclick="openMasterTrackerModal()">Refresh Master Excel</button>
+            ${mtRes.fileExists ? `<a href="/api/master-tracker/download" download class="btn btn-outline btn-sm">Download Master Tracker</a>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="openMasterTrackerModal()">Import Excel Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 10px;">
           <strong style="font-size: 13px;">Source Health (${liveSourcesCount} Live Feeds/ATS)</strong>
           <button class="btn btn-outline btn-sm" onclick="loadAndRenderDashboardView()">Refresh</button>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; font-size: 12px;">
-          ${sources.slice(0, 12).map(s => `
+          ${sources.slice(0, 8).map(s => `
             <div style="padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; display:flex; justify-content:space-between; align-items:center;">
               <span><strong>${escapeHtml(s.sourceName)}</strong><br><small style="color:var(--text-muted);">${escapeHtml(s.integrationType)}</small></span>
               <span class="verif-chip ${s.lastError ? 'verif-expired' : (s.supportsDirectIngestion ? 'verif-verified_active' : 'verif-unverified')}">${s.lastError ? 'Error' : (s.supportsDirectIngestion ? `${s.jobsRetrieved || 0} jobs` : 'Assisted')}</span>
@@ -6734,19 +7580,203 @@ window.undoSubmittedManually = async function (jobId) {
   }
 };
 
-// Phase 17: Import Jobs Modal & Batch Preview/Import
-window.openImportJobsModal = function () {
+// Phase 25: Universal Quick Import Modal (URL / Paste JD / Manual + Batch)
+let activeQuickImportMode = 'url';
+let lastQuickImportPreview = null;
+
+window.switchQuickImportTab = function (tab = 'url') {
+  activeQuickImportMode = tab;
+  document.querySelectorAll('.qi-tab-btn').forEach(btn => {
+    const isMatch = btn.dataset.qiTab === tab;
+    btn.classList.toggle('btn-primary', isMatch);
+    btn.classList.toggle('btn-outline', !isMatch);
+    btn.classList.toggle('active', isMatch);
+  });
+  const panelMap = {
+    url: 'qiPanelUrl',
+    jd: 'qiPanelJd',
+    manual: 'qiPanelManual',
+    batch: 'qiPanelBatch'
+  };
+  Object.entries(panelMap).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', k !== tab);
+  });
+  const rev = document.getElementById('qiReviewPanel');
+  if (rev && tab === 'batch') rev.classList.add('hidden');
+};
+
+window.openImportJobsModal = function (defaultTab = 'url') {
   const modal = document.getElementById('importJobsModal');
   if (modal) {
     modal.classList.remove('hidden');
     const rep = document.getElementById('importBatchReport');
     if (rep) rep.classList.add('hidden');
+    const rev = document.getElementById('qiReviewPanel');
+    if (rev) rev.classList.add('hidden');
+    switchQuickImportTab(defaultTab);
   }
 };
 
 window.closeImportJobsModal = function () {
   const modal = document.getElementById('importJobsModal');
   if (modal) modal.classList.add('hidden');
+};
+
+window.previewQuickImport = async function (mode = 'url') {
+  const rev = document.getElementById('qiReviewPanel');
+  if (!rev) return;
+  rev.classList.remove('hidden');
+  rev.innerHTML = `<div style="font-size:13px; color:var(--text-muted);">Extracting job details &amp; evaluating profile match...</div>`;
+
+  const payload = { mode, action: 'preview' };
+  if (mode === 'url') {
+    payload.url = (document.getElementById('qiSingleUrlInput')?.value || '').trim();
+    if (!payload.url) {
+      rev.innerHTML = `<div style="color:var(--danger); font-size:13px;">Please paste a job URL first.</div>`;
+      return;
+    }
+  } else if (mode === 'jd') {
+    payload.jdText = (document.getElementById('qiJdTextInput')?.value || '').trim();
+    payload.url = (document.getElementById('qiJdOptionalUrl')?.value || '').trim();
+    if (!payload.jdText) {
+      rev.innerHTML = `<div style="color:var(--danger); font-size:13px;">Please paste the job description text first.</div>`;
+      return;
+    }
+  } else {
+    payload.job = {
+      title: (document.getElementById('qiManualTitle')?.value || '').trim(),
+      company: (document.getElementById('qiManualCompany')?.value || '').trim(),
+      location: (document.getElementById('qiManualLocation')?.value || 'Bengaluru, India').trim(),
+      workMode: document.getElementById('qiManualWorkMode')?.value || 'onsite',
+      experienceMin: document.getElementById('qiManualExpMin')?.value ? Number(document.getElementById('qiManualExpMin').value) : null,
+      experienceMax: document.getElementById('qiManualExpMax')?.value ? Number(document.getElementById('qiManualExpMax').value) : null,
+      salary: (document.getElementById('qiManualSalary')?.value || '').trim(),
+      url: (document.getElementById('qiManualUrl')?.value || '').trim(),
+      description: (document.getElementById('qiManualDescription')?.value || '').trim()
+    };
+  }
+
+  try {
+    const resp = await fetch('/api/jobs/quick-import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Preview failed');
+
+    lastQuickImportPreview = data;
+    const job = data.extractedJob || {};
+    const evalRes = data.evaluation;
+    const score = evalRes ? Math.round(evalRes.score || 0) : null;
+
+    rev.innerHTML = `
+      ${!data.extractionSuccess && data.extractionError ? `
+        <div style="padding:10px 12px; border-radius:8px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.35); margin-bottom:12px; font-size:12.5px;">
+          <strong>Extraction Notice:</strong> ${escapeHtml(data.extractionError)}
+          <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchQuickImportTab('jd')">Paste Job Description Instead</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="switchQuickImportTab('manual')">Enter Manually</button>
+          </div>
+        </div>
+      ` : ''}
+      ${data.duplicate && data.existingJob ? `
+        <div style="padding:10px 12px; border-radius:8px; background:rgba(59,130,246,0.12); border:1px solid rgba(59,130,246,0.35); margin-bottom:12px; font-size:12.5px;">
+          <strong>Duplicate Detected:</strong> Already exists in CareerOS as <strong>${escapeHtml(data.existingJob.title)}</strong> @ ${escapeHtml(data.existingJob.company)} (Status: ${escapeHtml(data.existingJob.status)}).
+          <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="closeImportJobsModal(); openDetailDrawerForJob(${data.existingJob.id})">Open Existing Job</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="commitQuickImport(true, false)">Update Existing Fields</button>
+          </div>
+        </div>
+      ` : ''}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+        <strong style="font-size:13.5px;">Review &amp; Correct Extracted Details</strong>
+        ${score !== null ? `<span class="match-score-pill">Profile Match: ${score}/100 (${escapeHtml(evalRes.recommendation || 'REVIEW')})</span>` : ''}
+      </div>
+      ${evalRes?.summary_reason ? `<div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:10px;"><strong>Match Explanation:</strong> ${escapeHtml(evalRes.summary_reason)}</div>` : ''}
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:8px; margin-bottom:10px;">
+        <div>
+          <label style="font-size:11.5px; font-weight:600;">Title *</label>
+          <input type="text" id="qiRevTitle" class="unified-search-input" value="${escapeHtml(job.title || '')}" />
+        </div>
+        <div>
+          <label style="font-size:11.5px; font-weight:600;">Company *</label>
+          <input type="text" id="qiRevCompany" class="unified-search-input" value="${escapeHtml(job.company || '')}" placeholder="Enter company name" />
+        </div>
+        <div>
+          <label style="font-size:11.5px; font-weight:600;">Location</label>
+          <input type="text" id="qiRevLocation" class="unified-search-input" value="${escapeHtml(job.location || 'Bengaluru, India')}" />
+        </div>
+        <div>
+          <label style="font-size:11.5px; font-weight:600;">Work Mode</label>
+          <select id="qiRevWorkMode" class="drawer-stage-select" style="width:100%;">
+            <option value="onsite" ${job.workMode === 'onsite' ? 'selected' : ''}>Onsite</option>
+            <option value="hybrid" ${job.workMode === 'hybrid' ? 'selected' : ''}>Hybrid</option>
+            <option value="remote" ${job.workMode === 'remote' ? 'selected' : ''}>Remote</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-bottom:8px;">
+        <label style="font-size:11.5px; font-weight:600;">Original Application URL</label>
+        <input type="url" id="qiRevUrl" class="unified-search-input" style="width:100%;" value="${escapeHtml(job.url || '')}" />
+      </div>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:11.5px; font-weight:600;">Description</label>
+        <textarea id="qiRevDescription" rows="4" class="refinement-text-input" style="width:100%; font-size:12.5px;">${escapeHtml(job.description || '')}</textarea>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="commitQuickImport(${Boolean(data.duplicate)}, true)">Save &amp; Open Detail Workspace</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="commitQuickImport(${Boolean(data.duplicate)}, false)">Save Job Only</button>
+        ${job.url ? `<a href="${escapeHtml(job.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Open Original URL ↗</a>` : ''}
+      </div>
+    `;
+  } catch (err) {
+    rev.innerHTML = `<div style="color:var(--danger); font-size:13px;">Preview error: ${escapeHtml(err.message)}</div>`;
+  }
+};
+
+window.commitQuickImport = async function (updateExisting = false, openDrawerAfter = true) {
+  const title = (document.getElementById('qiRevTitle')?.value || '').trim();
+  const company = (document.getElementById('qiRevCompany')?.value || '').trim();
+  const location = (document.getElementById('qiRevLocation')?.value || 'Bengaluru, India').trim();
+  const workMode = document.getElementById('qiRevWorkMode')?.value || 'onsite';
+  const url = (document.getElementById('qiRevUrl')?.value || '').trim();
+  const description = (document.getElementById('qiRevDescription')?.value || '').trim();
+
+  try {
+    const resp = await fetch('/api/jobs/quick-import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: activeQuickImportMode === 'jd' ? 'jd' : 'manual',
+        action: 'save',
+        updateExisting: Boolean(updateExisting),
+        job: {
+          ...(lastQuickImportPreview?.extractedJob || {}),
+          title,
+          company,
+          location,
+          workMode,
+          url,
+          description
+        }
+      })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Failed to save job');
+
+    if (typeof showToast === 'function') {
+      showToast(data.updatedExisting ? 'Updated existing job record.' : (data.duplicate ? 'Job already exists in CareerOS.' : 'Job imported & evaluated!'), 'success');
+    }
+    if (typeof performUnifiedSearch === 'function') performUnifiedSearch();
+    if (openDrawerAfter && data.jobId) {
+      closeImportJobsModal();
+      openDetailDrawerForJob(data.jobId);
+    }
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message, 'error');
+  }
 };
 
 window.runBatchJobImport = async function (preview = true) {

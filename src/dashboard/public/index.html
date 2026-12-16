@@ -1,20 +1,29 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CareerOS | Job Search &amp; Application Workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.2'%3E%3Crect x='2' y='7' width='20' height='14' rx='2'/%3E%3Cpath d='M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/%3E%3C/svg%3E">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap"
+    rel="stylesheet">
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b82f6' stroke-width='2.2'%3E%3Crect x='2' y='7' width='20' height='14' rx='2'/%3E%3Cpath d='M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <header class="navbar">
     <div class="brand">
       <div class="logo-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="7" width="20" height="14" rx="2" />
+          <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+        </svg>
       </div>
       <div class="brand-text">
         <h1>CareerOS</h1>
@@ -29,24 +38,82 @@
       </div>
     </div>
     <nav class="nav-tabs-bar" id="primaryNavTabs" aria-label="Primary Navigation">
+      <button class="nav-tab" id="navHomeBtn" data-view="dashboard" onclick="switchWorkspaceView('dashboard')"
+        title="CareerOS Home Overview">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          <polyline points="9 22 9 12 15 12 15 22" />
+        </svg>
+        <span>Home</span>
+      </button>
       <button class="nav-tab active" id="navJobsBtn" data-view="jobs" title="Browse and search job opportunities">
-        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
         <span>Find Jobs</span>
       </button>
       <button class="nav-tab" id="viewApplicationsBtn" data-view="applications" title="Applied jobs and status tracker">
-        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        <span>Applied Jobs</span>
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+        <span>Applications</span>
         <span class="nav-badge" id="navAppsBadge">3</span>
       </button>
+      <button class="nav-tab" id="navResumeBtn" data-view="resume-studio" onclick="switchWorkspaceView('resume-studio')"
+        title="Tailored ATS resumes, cover letters &amp; documents">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+        </svg>
+        <span>Resume &amp; Docs</span>
+      </button>
       <button class="nav-tab" id="navContactsBtn" data-view="contacts" title="Contacts, HR Discovery &amp; Outreach">
-        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        <span>Contacts &amp; Outreach</span>
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span>Contacts</span>
+      </button>
+      <button class="nav-tab" id="navLinkedInNetworkingBtn" data-view="linkedin-networking"
+        onclick="switchWorkspaceView('linkedin-networking')" title="LinkedIn Networking Workspace">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
+          <rect x="2" y="9" width="4" height="12" />
+          <circle cx="4" cy="4" r="2" />
+        </svg>
+        <span>LinkedIn Networking</span>
+      </button>
+      <button class="nav-tab" id="navStartupRadarBtn" data-view="startup-radar"
+        onclick="switchWorkspaceView('startup-radar')" title="Startup Opportunity Radar">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2L2 7l10 5 10-5-10-5z" />
+          <path d="M2 17l10 5 10-5" />
+          <path d="M2 12l10 5 10-5" />
+        </svg>
+        <span>Startup Radar</span>
+      </button>
+      <button class="nav-tab" id="navInterviewPrepBtn" data-view="intelligence"
+        onclick="switchWorkspaceView('intelligence')" title="Interview Prep, Skill Gaps &amp; Story Bank">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+        </svg>
+        <span>Interview Prep</span>
       </button>
     </nav>
     <div class="nav-actions">
-      <button class="btn btn-outline btn-sm" id="automationBackupBtn" data-view="settings" onclick="switchWorkspaceView('settings')" title="Settings, Profile &amp; Source Health">Settings</button>
-      <button class="btn btn-outline btn-sm theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Switch Light/Dark Mode" aria-label="Toggle theme">Light</button>
-      <button class="btn btn-primary btn-sm" id="scanBtn" title="Scan online repositories for fresher jobs">Scan Jobs</button>
+      <button class="btn btn-outline btn-sm" id="automationBackupBtn" data-view="settings"
+        onclick="switchWorkspaceView('settings')" title="Settings, Profile &amp; Source Health">Settings</button>
+      <button class="btn btn-outline btn-sm theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()"
+        title="Switch Light/Dark Mode" aria-label="Toggle theme">Light</button>
+      <button class="btn btn-primary btn-sm" id="scanBtn" title="Scan online repositories for fresher jobs">Scan
+        Jobs</button>
     </div>
   </header>
 
@@ -59,11 +126,13 @@
         <div>
           <div class="workspace-eyebrow">Workspace Overview</div>
           <h2 class="workspace-title">CareerOS Summary</h2>
-          <p class="workspace-subtext">Real-time metrics calculated from your verified SQLite Career Vault. Zero inflated counters.</p>
+          <p class="workspace-subtext">Real-time metrics calculated from your verified SQLite Career Vault. Zero
+            inflated counters.</p>
         </div>
         <div class="workspace-header-actions">
           <button class="btn btn-primary btn-sm" onclick="switchWorkspaceView('jobs')">Find Jobs</button>
-          <button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('applications')">Applied Workspace</button>
+          <button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('applications')">Applied
+            Workspace</button>
         </div>
       </div>
       <div id="dashboardOverviewBody" class="workspace-content-pane">
@@ -77,12 +146,20 @@
     <section id="viewJobs" class="workspace-view active">
       <!-- Sleek Discovery Overview Strip -->
       <section class="discovery-kpi-strip">
-        <div class="kpi-pill"><span class="kpi-bullet">●</span> <strong id="statTotal">0</strong> <span class="kpi-tag">Relevant Jobs</span></div>
-        <div class="kpi-pill highlight-success"><span class="kpi-bullet text-success">●</span> <strong id="statRecommended" class="text-success">0</strong> <span class="kpi-tag">Strong Matches</span></div>
-        <div class="kpi-pill"><span class="kpi-bullet text-warning">●</span> <strong id="statConsider" class="text-warning">0</strong> <span class="kpi-tag">Review</span></div>
-        <div class="kpi-pill"><span class="kpi-bullet text-info">●</span> <strong id="statSaved" class="text-info">0</strong> <span class="kpi-tag">Saved</span></div>
-        <div class="kpi-pill-right">
-          <button type="button" class="btn btn-outline btn-sm" id="btnOpenImportJobsModal" onclick="openImportJobsModal()" title="Import single URL, batch URLs, LinkedIn search URL, or JSON/CSV">Import Jobs</button>
+        <div class="kpi-pill"><span class="kpi-bullet">●</span> <strong id="statTotal">0</strong> <span
+            class="kpi-tag">Relevant Jobs</span></div>
+        <div class="kpi-pill highlight-success"><span class="kpi-bullet text-success">●</span> <strong
+            id="statRecommended" class="text-success">0</strong> <span class="kpi-tag">Strong Matches</span></div>
+        <div class="kpi-pill"><span class="kpi-bullet text-warning">●</span> <strong id="statConsider"
+            class="text-warning">0</strong> <span class="kpi-tag">Review</span></div>
+        <div class="kpi-pill"><span class="kpi-bullet text-info">●</span> <strong id="statSaved"
+            class="text-info">0</strong> <span class="kpi-tag">Saved</span></div>
+        <div class="kpi-pill-right" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnOpenMasterTrackerModal"
+            onclick="openMasterTrackerModal()" title="Refresh, Download, or Sync Persistent Master Job Tracker (.xlsx)">Master Excel Tracker</button>
+          <button type="button" class="btn btn-primary btn-sm quick-import-cta" id="btnOpenImportJobsModal"
+            onclick="openImportJobsModal()" title="Quick Import via Job URL, Paste JD, Manual Entry, or Batch">+ Quick
+            Import</button>
         </div>
       </section>
 
@@ -91,23 +168,30 @@
         <div class="search-main-row">
           <div class="search-input-wrapper">
             <span class="search-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
             </span>
-            <input type="text" id="unifiedSearchInput" class="unified-search-input" placeholder="Search roles or comma-separated queries (e.g. 'Java Developer, Junior Java Developer, Spring Boot')..." />
+            <input type="text" id="unifiedSearchInput" class="unified-search-input"
+              placeholder="Search roles or comma-separated queries (e.g. 'Java Developer, Junior Java Developer, Spring Boot')..." />
           </div>
           <div class="search-actions-group">
             <button id="btnExecuteSearch" class="btn btn-primary search-submit-btn">Search</button>
-            <button id="btnSaveCurrentSearch" class="btn btn-outline btn-sm" onclick="saveCurrentSearchQuery()" title="Save this search query">Save Search</button>
-            <button id="btnResetSearch" class="btn btn-outline search-reset-btn" title="Reset all search criteria and filters">Reset</button>
+            <button id="btnSaveCurrentSearch" class="btn btn-outline btn-sm" onclick="saveCurrentSearchQuery()"
+              title="Save this search query">Save Search</button>
+            <button id="btnResetSearch" class="btn btn-outline search-reset-btn"
+              title="Reset all search criteria and filters">Reset</button>
           </div>
         </div>
 
-        <!-- Compact Quick Filter Pills (Phase 19) -->
+        <!-- Compact Quick Filter Pills (Phase 19 & 25) -->
         <div class="search-suggestion-chips" id="quickFilterPills" aria-label="Quick Filters">
           <span class="suggestion-lead">Quick:</span>
-          <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('fresher', this)">Fresher</button>
+          <button type="button" class="quick-pill-btn active" id="pillStrictFresher" onclick="applyQuickFilter('strict_fresher', this)">Strict Fresher</button>
           <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('24h', this)">Last 24 hours</button>
           <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('7d', this)">Last 7 days</button>
+          <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('30d', this)">Last 30 days</button>
           <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('strong', this)">Strong Match</button>
           <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('remote', this)">Remote</button>
           <button type="button" class="quick-pill-btn" onclick="applyQuickFilter('bengaluru', this)">Bengaluru</button>
@@ -137,6 +221,8 @@
               <option value="0-1">0–1 Years</option>
               <option value="0-2">0–2 Years</option>
               <option value="1-3">1–3 Years</option>
+              <option value="1+">1+ Years</option>
+              <option value="unknown">Unknown Experience</option>
             </select>
           </div>
 
@@ -187,6 +273,24 @@
           </div>
 
           <div class="compact-filter-item">
+            <label for="categoryFilterSelect">Category</label>
+            <select id="categoryFilterSelect" class="filter-select"
+              onchange="if(typeof performUnifiedSearch==='function') performUnifiedSearch()">
+              <option value="all">All IT Jobs</option>
+              <option value="Software Development">Software Development</option>
+              <option value="Java">Java</option>
+              <option value="Python">Python</option>
+              <option value="Frontend & Web">Frontend &amp; Web</option>
+              <option value="AI & ML">AI &amp; ML</option>
+              <option value="Data & SQL">Data &amp; SQL</option>
+              <option value="Testing & QA">Testing &amp; QA</option>
+              <option value="Cloud & DevOps">Cloud &amp; DevOps</option>
+              <option value="IT & Application Support">IT &amp; Application Support</option>
+              <option value="Other Technical Roles">Other Technical Roles</option>
+            </select>
+          </div>
+
+          <div class="compact-filter-item">
             <label for="priorityFilterSelect">Priority</label>
             <select id="priorityFilterSelect" class="filter-select">
               <option value="all">All Priorities</option>
@@ -207,7 +311,8 @@
             </select>
           </div>
 
-          <button type="button" id="btnToggleAdvancedFilters" class="btn btn-outline btn-sm advanced-toggle-btn" onclick="toggleAdvancedFilters()">
+          <button type="button" id="btnToggleAdvancedFilters" class="btn btn-outline btn-sm advanced-toggle-btn"
+            onclick="toggleAdvancedFilters()">
             More Filters ▾
           </button>
         </div>
@@ -224,6 +329,8 @@
                 <option value="7d">Last 7 Days</option>
                 <option value="15d">Last 15 Days</option>
                 <option value="30d">Last 30 Days</option>
+                <option value="older">Older (&gt;30 Days)</option>
+                <option value="unknown">Unknown Posted Date</option>
               </select>
             </div>
 
@@ -277,13 +384,44 @@
             </div>
 
             <div class="filter-select-wrapper">
+              <label for="companySizeSelect">Company Size</label>
+              <select id="companySizeSelect" class="filter-select">
+                <option value="all">All Sizes</option>
+                <option value="MNC / Enterprise">MNC / Enterprise</option>
+                <option value="Mid-size">Mid-size</option>
+                <option value="Startup">Startup</option>
+                <option value="Unknown">Unknown</option>
+              </select>
+            </div>
+
+            <div class="filter-select-wrapper">
+              <label for="needsVerificationSelect">Verification</label>
+              <select id="needsVerificationSelect" class="filter-select">
+                <option value="all">Show All</option>
+                <option value="exclude">Verified Only (No Unknown)</option>
+                <option value="only">Needs Verification Only</option>
+              </select>
+            </div>
+
+            <div class="filter-select-wrapper">
+              <label for="sourceQualitySelect">Source Quality</label>
+              <select id="sourceQualitySelect" class="filter-select">
+                <option value="all">All Sources</option>
+                <option value="direct_ats">Direct ATS Only</option>
+                <option value="verified">Verified Feeds (85%+)</option>
+              </select>
+            </div>
+
+            <div class="filter-select-wrapper">
               <label for="excludedKeywordsInput">Exclude Keywords</label>
-              <input type="text" id="excludedKeywordsInput" class="refinement-text-input" placeholder="e.g. Senior, Lead, 5+ yrs" />
+              <input type="text" id="excludedKeywordsInput" class="refinement-text-input"
+                placeholder="e.g. Senior, Lead, 5+ yrs" />
             </div>
 
             <div class="filter-select-wrapper">
               <label for="customSkillsInput">Add Skill Filter</label>
-              <input type="text" id="customSkillsInput" class="refinement-text-input" placeholder="e.g. Java, Spring Boot (Enter)" />
+              <input type="text" id="customSkillsInput" class="refinement-text-input"
+                placeholder="e.g. Java, Spring Boot (Enter)" />
             </div>
           </div>
 
@@ -334,7 +472,8 @@
             <button type="button" class="region-tab-btn" data-region="remote_india">Remote IN</button>
             <button type="button" class="region-tab-btn" data-region="worldwide_remote">Global Remote</button>
           </div>
-          <button type="button" id="btnMobileSidebarToggle" class="btn btn-outline btn-sm mobile-filters-btn" onclick="toggleMobileSidebar()">Filters</button>
+          <button type="button" id="btnMobileSidebarToggle" class="btn btn-outline btn-sm mobile-filters-btn"
+            onclick="toggleMobileSidebar()">Filters</button>
           <span class="count-tag" id="visibleCount">0 roles</span>
         </div>
       </section>
@@ -349,14 +488,17 @@
           <span class="gateway-status-pill">Anti-Bot &amp; Login Safe</span>
         </div>
         <p class="gateway-description" id="gatewaySourceDescription">
-          This platform enforces strict anti-bot protections and authenticated user boundaries. CareerOS generates pre-filled external search links matching your filters.
+          This platform enforces strict anti-bot protections and authenticated user boundaries. CareerOS generates
+          pre-filled external search links matching your filters.
         </p>
         <div class="gateway-actions-row">
-          <a id="btnLaunchExternalSearch" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary gateway-launch-btn">
+          <a id="btnLaunchExternalSearch" href="#" target="_blank" rel="noopener noreferrer"
+            class="btn btn-primary gateway-launch-btn">
             Open Pre-Filled Search in New Tab
           </a>
           <div class="gateway-import-wrapper">
-            <input type="text" id="importJobUrlInput" placeholder="Paste job URL from this portal to inspect &amp; track..." class="gateway-import-input" />
+            <input type="text" id="importJobUrlInput"
+              placeholder="Paste job URL from this portal to inspect &amp; track..." class="gateway-import-input" />
             <button id="btnImportJobUrl" class="btn btn-outline gateway-import-btn">Import URL</button>
           </div>
         </div>
@@ -371,24 +513,36 @@
           </div>
           <details open class="sidebar-filter-group sidebar-accordion">
             <summary class="sidebar-group-title">Match Priority</summary>
-            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="all" checked onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> All Matched</label>
-            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p1" onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Apply First (P1)</label>
-            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p2" onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Strong Match (P2)</label>
-            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p3" onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Review (P3)</label>
+            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="all" checked
+                onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> All Matched</label>
+            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p1"
+                onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Apply First (P1)</label>
+            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p2"
+                onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Strong Match (P2)</label>
+            <label class="sidebar-radio"><input type="radio" name="sbPriority" value="p3"
+                onchange="syncSidebarFilter('priorityFilterSelect', this.value)" /> Review (P3)</label>
           </details>
           <details open class="sidebar-filter-group sidebar-accordion">
             <summary class="sidebar-group-title">Work Mode</summary>
-            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="all" checked onchange="syncSidebarFilter('workModeSelect', this.value)" /> All Modes</label>
-            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="remote" onchange="syncSidebarFilter('workModeSelect', this.value)" /> Remote</label>
-            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="hybrid" onchange="syncSidebarFilter('workModeSelect', this.value)" /> Hybrid</label>
-            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="onsite" onchange="syncSidebarFilter('workModeSelect', this.value)" /> On-site</label>
+            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="all" checked
+                onchange="syncSidebarFilter('workModeSelect', this.value)" /> All Modes</label>
+            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="remote"
+                onchange="syncSidebarFilter('workModeSelect', this.value)" /> Remote</label>
+            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="hybrid"
+                onchange="syncSidebarFilter('workModeSelect', this.value)" /> Hybrid</label>
+            <label class="sidebar-radio"><input type="radio" name="sbWorkMode" value="onsite"
+                onchange="syncSidebarFilter('workModeSelect', this.value)" /> On-site</label>
           </details>
           <details open class="sidebar-filter-group sidebar-accordion">
             <summary class="sidebar-group-title">Freshness</summary>
-            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="all" checked onchange="syncSidebarFilter('datePostedSelect', this.value)" /> All Time</label>
-            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="24h" onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 24 Hours</label>
-            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="3d" onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 3 Days</label>
-            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="7d" onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 7 Days</label>
+            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="all" checked
+                onchange="syncSidebarFilter('datePostedSelect', this.value)" /> All Time</label>
+            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="24h"
+                onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 24 Hours</label>
+            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="3d"
+                onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 3 Days</label>
+            <label class="sidebar-radio"><input type="radio" name="sbDatePosted" value="7d"
+                onchange="syncSidebarFilter('datePostedSelect', this.value)" /> Last 7 Days</label>
           </details>
           <details open class="sidebar-filter-group sidebar-accordion">
             <summary class="sidebar-group-title">Profile Guard</summary>
@@ -421,7 +575,8 @@
         <div>
           <div class="workspace-eyebrow">🚀 Application Tracking Workspace</div>
           <h2 class="workspace-title">Active Applications Pipeline</h2>
-          <p class="workspace-subtext">Visual stage-by-stage pipeline tracking from preparation to offer. See where you are stuck, response times, and next actions.</p>
+          <p class="workspace-subtext">Visual stage-by-stage pipeline tracking from preparation to offer. See where you
+            are stuck, response times, and next actions.</p>
         </div>
         <div class="workspace-header-actions">
           <div class="segmented-control" id="pipelineViewToggle">
@@ -434,18 +589,25 @@
 
       <!-- Pipeline Funnel KPI Bar -->
       <div class="pipeline-kpi-bar">
-        <div class="kpi-chip"><span class="kpi-num" id="kpiTotalApps">3</span> <span class="kpi-lbl">Total Tracked</span></div>
-        <div class="kpi-chip highlight"><span class="kpi-num text-info" id="kpiReadyApps">1</span> <span class="kpi-lbl">Ready to Apply</span></div>
-        <div class="kpi-chip"><span class="kpi-num text-success" id="kpiSubmittedApps">2</span> <span class="kpi-lbl">Submitted</span></div>
-        <div class="kpi-chip"><span class="kpi-num text-warning" id="kpiAssessmentApps">0</span> <span class="kpi-lbl">Assessments</span></div>
-        <div class="kpi-chip"><span class="kpi-num text-primary" id="kpiInterviewApps">0</span> <span class="kpi-lbl">Interviews</span></div>
-        <div class="kpi-chip"><span class="kpi-num text-success" id="kpiOfferApps">0</span> <span class="kpi-lbl">Offers</span></div>
+        <div class="kpi-chip"><span class="kpi-num" id="kpiTotalApps">3</span> <span class="kpi-lbl">Total
+            Tracked</span></div>
+        <div class="kpi-chip highlight"><span class="kpi-num text-info" id="kpiReadyApps">1</span> <span
+            class="kpi-lbl">Ready to Apply</span></div>
+        <div class="kpi-chip"><span class="kpi-num text-success" id="kpiSubmittedApps">2</span> <span
+            class="kpi-lbl">Submitted</span></div>
+        <div class="kpi-chip"><span class="kpi-num text-warning" id="kpiAssessmentApps">0</span> <span
+            class="kpi-lbl">Assessments</span></div>
+        <div class="kpi-chip"><span class="kpi-num text-primary" id="kpiInterviewApps">0</span> <span
+            class="kpi-lbl">Interviews</span></div>
+        <div class="kpi-chip"><span class="kpi-num text-success" id="kpiOfferApps">0</span> <span
+            class="kpi-lbl">Offers</span></div>
       </div>
 
       <!-- Pipeline Filter & Quick Action Bar -->
       <div class="pipeline-filter-bar">
         <div class="pipeline-filter-left">
-          <input type="text" id="appSearchInput" placeholder="🔍 Filter pipeline by role, company, or note..." class="app-filter-input" />
+          <input type="text" id="appSearchInput" placeholder="🔍 Filter pipeline by role, company, or note..."
+            class="app-filter-input" />
           <select id="appStageFilterSelect" class="app-filter-select">
             <option value="all">All Stages & Health Statuses</option>
             <option value="needs_action">⚠️ Needs Follow-Up / Delay (>3 days)</option>
@@ -535,10 +697,12 @@
         <div>
           <div class="workspace-eyebrow">✨ AI Resume Studio Workspace</div>
           <h2 class="workspace-title">ATS Resume Tailoring & Version Vault</h2>
-          <p class="workspace-subtext">Tailor your resume against any job description with 7-category ATS scoring, keyword resonance, and live paper preview.</p>
+          <p class="workspace-subtext">Tailor your resume against any job description with 7-category ATS scoring,
+            keyword resonance, and live paper preview.</p>
         </div>
         <div class="workspace-header-actions" id="studioViewHeaderActions">
-          <select id="studioJobSelector" class="app-filter-select" style="min-width: 280px;" onchange="if(this.value) openResumeStudio(this.value)">
+          <select id="studioJobSelector" class="app-filter-select" style="min-width: 280px;"
+            onchange="if(this.value) openResumeStudio(this.value)">
             <option value="">🎯 Switch Active Target Role...</option>
           </select>
           <button class="btn btn-outline btn-sm" onclick="switchWorkspaceView('jobs')">← Back to Job Feed</button>
@@ -565,7 +729,8 @@
             </div>
             <button class="btn btn-primary" id="studioSaveVersionBtn">💾 Save Version</button>
             <button class="btn btn-outline" id="studioApproveBtn">✅ Approve for Apply</button>
-            <button class="btn btn-outline btn-sm" id="closeStudioBtn" onclick="switchWorkspaceView('jobs')">← Back</button>
+            <button class="btn btn-outline btn-sm" id="closeStudioBtn" onclick="switchWorkspaceView('jobs')">←
+              Back</button>
           </div>
         </div>
 
@@ -575,7 +740,8 @@
             <div class="ats-score-card">
               <div class="ats-score-header">
                 <span class="ats-score-label">ATS Decision Matrix</span>
-                <span class="ats-disclaimer-pill" title="Algorithmic compatibility estimate, not an employer ATS ranking">Internal Estimate ℹ️</span>
+                <span class="ats-disclaimer-pill"
+                  title="Algorithmic compatibility estimate, not an employer ATS ranking">Internal Estimate ℹ️</span>
               </div>
 
               <!-- Dual Indicators: Indicator A & Indicator B -->
@@ -600,7 +766,8 @@
               <div id="mandatoryAlertBox" class="mandatory-alert-box hidden">
                 <div class="alert-box-title">⛔ Mandatory Requirement Not Met</div>
                 <ul id="mandatoryUnmetList" class="alert-box-list"></ul>
-                <div class="alert-box-warning">Recruiter screening filters will likely reject freshers for this role.</div>
+                <div class="alert-box-warning">Recruiter screening filters will likely reject freshers for this role.
+                </div>
               </div>
 
               <!-- Overall Application Match -->
@@ -746,7 +913,8 @@
         <div>
           <div class="workspace-eyebrow">Contacts &amp; Outreach</div>
           <h2 class="workspace-title">Company &amp; Recruiter Contacts</h2>
-          <p class="workspace-subtext">Verified hiring contacts, outreach status, and follow-up dates linked to your applications. Unverified contact details are never guessed.</p>
+          <p class="workspace-subtext">Verified hiring contacts, outreach status, and follow-up dates linked to your
+            applications. Unverified contact details are never guessed.</p>
         </div>
       </div>
       <div id="contactsViewBody" class="workspace-content-pane">
@@ -762,7 +930,8 @@
         <div>
           <div class="workspace-eyebrow">Inbox &amp; Calendar</div>
           <h2 class="workspace-title">Recruiter Inbox, Interviews &amp; Follow-Ups</h2>
-          <p class="workspace-subtext">Synchronize recruiter outreach via Gmail OAuth, track coding assessment deadlines, and manage interview schedules.</p>
+          <p class="workspace-subtext">Synchronize recruiter outreach via Gmail OAuth, track coding assessment
+            deadlines, and manage interview schedules.</p>
         </div>
         <div class="workspace-header-actions">
           <button class="btn btn-primary btn-sm" id="syncEmailsViewBtn">Sync Inbox</button>
@@ -782,7 +951,8 @@
         <div>
           <div class="workspace-eyebrow">📈 Career Intelligence & Growth</div>
           <h2 class="workspace-title">Skills, Stories, Mock Interviews, Funnel Analytics & Offers</h2>
-          <p class="workspace-subtext">Analyze market skill demand, manage your prioritized learning roadmap, practice STAR stories, and calculate take-home pay.</p>
+          <p class="workspace-subtext">Analyze market skill demand, manage your prioritized learning roadmap, practice
+            STAR stories, and calculate take-home pay.</p>
         </div>
       </div>
       <div id="careerIntelViewBody" class="workspace-content-pane">
@@ -798,7 +968,8 @@
         <div>
           <div class="workspace-eyebrow">👤 Verified Candidate Profile</div>
           <h2 class="workspace-title">Abhishek N — MCA 2026 Full Stack Developer</h2>
-          <p class="workspace-subtext">Master source of truth for resume tailoring, screening answers, and ATS keyword extraction.</p>
+          <p class="workspace-subtext">Master source of truth for resume tailoring, screening answers, and ATS keyword
+            extraction.</p>
         </div>
       </div>
       <div id="profileViewBody" class="workspace-content-pane">
@@ -814,7 +985,8 @@
         <div>
           <div class="workspace-eyebrow">⚙️ Control Center</div>
           <h2 class="workspace-title">System Settings, Automation & Data Tools</h2>
-          <p class="workspace-subtext">Manage background tasks, point-in-time database backups, ATS portal matrix, and pipeline exports.</p>
+          <p class="workspace-subtext">Manage background tasks, point-in-time database backups, ATS portal matrix, and
+            pipeline exports.</p>
         </div>
         <div class="workspace-header-actions">
           <button class="btn btn-outline btn-sm" id="refreshAutoStatusViewBtn">🔄 Refresh Status</button>
@@ -826,12 +998,18 @@
           <h3>⚡ Quick Data Tools</h3>
           <p class="text-muted">Export pipeline data or audit vacancy links:</p>
           <div class="settings-btn-group">
-            <button class="btn btn-outline btn-sm" id="portalMatrixBtn" title="View Supported ATS Portals">🌐 Portals Matrix</button>
-            <button class="btn btn-outline btn-sm" id="scanHistoryBtn" title="View Scan History & Telemetry">📜 Scan History</button>
-            <button class="btn btn-outline btn-sm" id="verifyLinksBtn" title="Audit links and detect ghost jobs">🔍 Audit Links</button>
-            <button class="btn btn-outline btn-sm" id="cleanFixturesBtn" title="Clean historical test fixtures">🧹 Clean Test Data</button>
-            <button class="btn btn-outline btn-sm" id="exportCsvBtn" title="Export pipeline to CSV">📊 Export CSV</button>
-            <button class="btn btn-outline btn-sm" id="exportJsonBtn" title="Export pipeline to JSON">📁 Export JSON</button>
+            <button class="btn btn-outline btn-sm" id="portalMatrixBtn" title="View Supported ATS Portals">🌐 Portals
+              Matrix</button>
+            <button class="btn btn-outline btn-sm" id="scanHistoryBtn" title="View Scan History & Telemetry">📜 Scan
+              History</button>
+            <button class="btn btn-outline btn-sm" id="verifyLinksBtn" title="Audit links and detect ghost jobs">🔍
+              Audit Links</button>
+            <button class="btn btn-outline btn-sm" id="cleanFixturesBtn" title="Clean historical test fixtures">🧹 Clean
+              Test Data</button>
+            <button class="btn btn-outline btn-sm" id="exportCsvBtn" title="Export pipeline to CSV">📊 Export
+              CSV</button>
+            <button class="btn btn-outline btn-sm" id="exportJsonBtn" title="Export pipeline to JSON">📁 Export
+              JSON</button>
           </div>
         </div>
 
@@ -903,6 +1081,35 @@
         </div>
       </div>
     </section>
+    <!-- VIEW: LINKEDIN NETWORKING WORKSPACE -->
+    <section id="viewLinkedInNetworking" class="workspace-view hidden">
+      <div class="workspace-header">
+        <div>
+          <div class="workspace-eyebrow">Authorised Networking &amp; Referral Research</div>
+          <h2 class="workspace-title">LinkedIn Networking</h2>
+          <p class="workspace-subtext">Hiring posts, HR &amp; recruiters, AIMS alumni, potential referrers, and personalised outreach stored in CareerOS SQLite.</p>
+        </div>
+        <div class="workspace-header-actions">
+          <button class="btn btn-outline btn-sm" onclick="loadAndRenderLinkedInNetworkingView()">Refresh</button>
+        </div>
+      </div>
+      <div id="viewLinkedInNetworkingBody" class="workspace-content-pane"></div>
+    </section>
+    <!-- VIEW: STARTUP OPPORTUNITY RADAR -->
+    <section id="viewStartupRadar" class="workspace-view hidden">
+      <div class="workspace-header">
+        <div>
+          <div class="workspace-eyebrow">Fresher &amp; 0–2 Years Startup Discovery</div>
+          <h2 class="workspace-title">Startup Opportunity Radar</h2>
+          <p class="workspace-subtext">Bengaluru &amp; Remote India startup roles, separated eligibility vs technical match scores, startup directory, and one-click Excel export.</p>
+        </div>
+        <div class="workspace-header-actions">
+          <a class="btn btn-outline btn-sm" href="/api/startup-radar/excel/download">Download Startup Excel</a>
+          <button class="btn btn-outline btn-sm" onclick="loadAndRenderStartupRadarView()">Refresh View</button>
+        </div>
+      </div>
+      <div id="viewStartupRadarBody" class="workspace-content-pane"></div>
+    </section>
   </main>
 
   <!-- ========================================== -->
@@ -972,7 +1179,8 @@
           <span class="modal-badge-pill">Sequential Application Assistant</span>
           <h2 id="batchSessionTitle">Batch Application Preparation Session</h2>
         </div>
-        <button class="close-btn" id="closeBatchSessionModalBtn" onclick="closeBatchSessionModal()" title="Close Modal">&times;</button>
+        <button class="close-btn" id="closeBatchSessionModalBtn" onclick="closeBatchSessionModal()"
+          title="Close Modal">&times;</button>
       </div>
       <div class="modal-body" id="batchSessionModalBody">
         <!-- Injected dynamically via app.js -->
@@ -996,45 +1204,157 @@
     <div id="automationBackupModalBody"></div>
   </div>
 
-  <!-- Import Jobs Modal (Phase 17) -->
+  <!-- Universal Quick Import Modal (Phase 25: URL / Paste JD / Manual + Batch) -->
   <div class="modal hidden" id="importJobsModal">
-    <div class="modal-content" style="max-width: 720px;">
+    <div class="modal-content" style="max-width: 780px;">
       <div class="modal-header">
         <div class="modal-title-wrap">
-          <span class="modal-badge-pill">Multi-Job &amp; URL Import</span>
-          <h2>Import Jobs</h2>
+          <span class="modal-badge-pill">Universal Quick Import</span>
+          <h2>Add &amp; Evaluate Job</h2>
         </div>
         <button class="close-btn" onclick="closeImportJobsModal()" title="Close Modal">&times;</button>
       </div>
       <div class="modal-body">
-        <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
-          Paste one job URL, multiple URLs (one per line), a LinkedIn search URL, or JSON/CSV job records. Preview before saving to check duplicates and unsupported portals.
-        </p>
-        <div style="margin-bottom: 12px;">
-          <label for="importBatchUrlsInput" style="display:block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Job URLs or LinkedIn Search URL</label>
-          <textarea id="importBatchUrlsInput" rows="4" class="refinement-text-input" style="width:100%; font-family: monospace; font-size: 12px;" placeholder="https://www.linkedin.com/jobs/view/4484739808/&#10;https://www.linkedin.com/jobs/search/?keywords=Java+Developer&amp;location=Bengaluru"></textarea>
+        <div class="qi-mode-tabs" role="tablist" style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm qi-tab-btn active" data-qi-tab="url"
+            onclick="switchQuickImportTab('url')">A. Paste Job URL</button>
+          <button type="button" class="btn btn-outline btn-sm qi-tab-btn" data-qi-tab="jd"
+            onclick="switchQuickImportTab('jd')">B. Paste Job Description</button>
+          <button type="button" class="btn btn-outline btn-sm qi-tab-btn" data-qi-tab="manual"
+            onclick="switchQuickImportTab('manual')">C. Manual Entry</button>
+          <button type="button" class="btn btn-outline btn-sm qi-tab-btn" data-qi-tab="batch"
+            onclick="switchQuickImportTab('batch')">Batch / JSON / CSV</button>
         </div>
-        <div style="margin-bottom: 12px;">
-          <label for="importStructuredInput" style="display:block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Or Paste JSON / CSV (Optional)</label>
-          <textarea id="importStructuredInput" rows="3" class="refinement-text-input" style="width:100%; font-family: monospace; font-size: 12px;" placeholder='[{"title":"Java Developer","company":"Acme","url":"https://...","location":"Bengaluru"}]'></textarea>
-        </div>
-        <div style="margin-bottom: 12px; padding: 10px 12px; background: var(--surface-alt, var(--surface)); border: 1px solid var(--border); border-radius: 8px; font-size: 12px;">
-          <strong>Extracting all 20 jobs from an open Naukri / LinkedIn tab?</strong>
-          <div style="color: var(--text-muted); margin: 4px 0 8px;">
-            Naukri blocks server-side fetching. Open your Naukri/LinkedIn search tab, click <strong>Copy Browser Extractor</strong>, paste into DevTools Console (F12 &rarr; Console &rarr; Enter), then paste the copied JSON below!
+
+        <!-- TAB A: PASTE URL -->
+        <div id="qiPanelUrl" class="qi-panel">
+          <label for="qiSingleUrlInput" style="display:block; font-size:12px; font-weight:600; margin-bottom:6px;">Job
+            Posting URL (Greenhouse, Lever, Ashby, LinkedIn, Career Page)</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input type="url" id="qiSingleUrlInput" class="unified-search-input" style="flex:1; min-width:240px;"
+              placeholder="https://boards.greenhouse.io/company/jobs/123456" />
+            <button type="button" class="btn btn-primary btn-sm" onclick="previewQuickImport('url')">Extract &amp;
+              Preview</button>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="copyVisibleJobsExtractorScript()">Copy Browser Extractor (Naukri / LinkedIn)</button>
+          <p style="font-size:12px; color:var(--text-muted); margin-top:6px;">Extracts public job details without
+            bypassing login or CAPTCHA. If blocked, you can immediately paste the JD or enter details manually.</p>
         </div>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="runBatchJobImport(true)">Preview Import</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="runBatchJobImport(false)">Import &amp; Save</button>
+
+        <!-- TAB B: PASTE JD -->
+        <div id="qiPanelJd" class="qi-panel hidden">
+          <label for="qiJdTextInput" style="display:block; font-size:12px; font-weight:600; margin-bottom:6px;">Paste
+            Complete Job Description (URL Optional)</label>
+          <textarea id="qiJdTextInput" rows="7" class="refinement-text-input" style="width:100%; font-size:13px;"
+            placeholder="Paste the full job description here (Title, Company, Location, Skills, Requirements)..."></textarea>
+          <div style="display:flex; gap:8px; align-items:center; margin-top:8px; flex-wrap:wrap;">
+            <input type="url" id="qiJdOptionalUrl" class="unified-search-input" style="flex:1; min-width:220px;"
+              placeholder="Optional: Original Application URL (https://...)" />
+            <button type="button" class="btn btn-primary btn-sm" onclick="previewQuickImport('jd')">Parse JD &amp;
+              Preview Match</button>
+          </div>
         </div>
-        <div id="importBatchReport" class="hidden" style="background: var(--surface-alt, var(--surface)); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px;"></div>
+
+        <!-- TAB C: MANUAL ENTRY -->
+        <div id="qiPanelManual" class="qi-panel hidden">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Job Title *</label>
+              <input type="text" id="qiManualTitle" class="unified-search-input"
+                placeholder="e.g. Junior Java Developer" />
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Company *</label>
+              <input type="text" id="qiManualCompany" class="unified-search-input" placeholder="e.g. Acme Tech" />
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Location</label>
+              <input type="text" id="qiManualLocation" class="unified-search-input" value="Bengaluru, India" />
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Work Mode</label>
+              <select id="qiManualWorkMode" class="drawer-stage-select" style="width:100%;">
+                <option value="onsite">Onsite</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="remote">Remote</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Experience
+                (Years)</label>
+              <div style="display:flex; gap:6px;">
+                <input type="number" id="qiManualExpMin" class="unified-search-input" placeholder="Min (0)" min="0"
+                  max="20" />
+                <input type="number" id="qiManualExpMax" class="unified-search-input" placeholder="Max (2)" min="0"
+                  max="25" />
+              </div>
+            </div>
+            <div>
+              <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Salary
+                (Optional)</label>
+              <input type="text" id="qiManualSalary" class="unified-search-input" placeholder="e.g. 6-9 LPA" />
+            </div>
+          </div>
+          <div style="margin-top:10px;">
+            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Application URL
+              (Optional)</label>
+            <input type="url" id="qiManualUrl" class="unified-search-input" style="width:100%;"
+              placeholder="https://..." />
+          </div>
+          <div style="margin-top:10px;">
+            <label style="display:block; font-size:12px; font-weight:600; margin-bottom:4px;">Job Description *</label>
+            <textarea id="qiManualDescription" rows="4" class="refinement-text-input"
+              style="width:100%; font-size:13px;"
+              placeholder="Responsibilities, required skills, education eligibility..."></textarea>
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="previewQuickImport('manual')">Preview Match
+              &amp; Check Duplicates</button>
+          </div>
+        </div>
+
+        <!-- TAB D: BATCH / JSON / CSV -->
+        <div id="qiPanelBatch" class="qi-panel hidden">
+          <div style="margin-bottom: 10px;">
+            <label for="importBatchUrlsInput"
+              style="display:block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Multiple Job URLs or
+              LinkedIn Search URL</label>
+            <textarea id="importBatchUrlsInput" rows="3" class="refinement-text-input"
+              style="width:100%; font-family: monospace; font-size: 12px;"
+              placeholder="https://www.linkedin.com/jobs/view/4484739808/"></textarea>
+          </div>
+          <div style="margin-bottom: 10px;">
+            <label for="importStructuredInput"
+              style="display:block; font-size: 12px; font-weight: 600; margin-bottom: 4px;">Or Paste JSON / CSV</label>
+            <textarea id="importStructuredInput" rows="3" class="refinement-text-input"
+              style="width:100%; font-family: monospace; font-size: 12px;"
+              placeholder='[{"title":"Java Developer","company":"Acme","url":"https://...","location":"Bengaluru"}]'></textarea>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="copyVisibleJobsExtractorScript()">Copy Browser
+              Extractor</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="runBatchJobImport(true)">Preview
+              Batch</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="runBatchJobImport(false)">Import &amp; Save
+              Batch</button>
+          </div>
+          <div id="importBatchReport" class="hidden"
+            style="background: var(--surface-alt, var(--surface)); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px;">
+          </div>
+        </div>
+
+        <!-- REVIEW & MATCH PREVIEW PANEL -->
+        <div id="qiReviewPanel" class="hidden"
+          style="margin-top:16px; padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--surface-alt, var(--surface));">
+          <!-- Populated dynamically by app.js -->
+        </div>
       </div>
     </div>
   </div>
 
   <div id="toastContainer" class="toast-container"></div>
   <script src="app.js"></script>
+  <script src="linkedinNetworking.js"></script>
+  <script src="startupRadar.js"></script>
 </body>
+
 </html>

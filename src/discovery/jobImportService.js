@@ -414,6 +414,8 @@ export async function importJobsFromInput(payload = {}) {
       sourceConfidence: sourceDef.tier === 'direct_ats' ? 1.0 : 0.85,
       description: item.description || (itemUrl ? `Imported listing from ${sourceDef.name}: ${itemUrl}` : ''),
       postedAt: item.postedAt || null,
+      experienceMin: item.experienceMin ?? null,
+      experienceMax: item.experienceMax ?? null,
       workMode: item.workMode || null,
       status: 'discovered'
     });
@@ -498,5 +500,451 @@ export async function importJobsFromInput(payload = {}) {
     unsupportedExtraction,
     sourceBreakdown,
     items: resultItems
+  };
+}
+
+const KNOWN_SKILLS_PATTERN = [
+  'Java', 'Spring Boot', 'Spring', 'Python', 'JavaScript', 'TypeScript', 'React', 'Node.js',
+  'SQL', 'PostgreSQL', 'MySQL', 'MongoDB', 'Docker', 'Kubernetes', 'AWS', 'Azure', 'GCP',
+  'REST API', 'Microservices', 'Git', 'HTML', 'CSS', 'C++', 'Go', 'Selenium', 'JUnit', 'Linux'
+];
+
+function extractSkillsFromText(text = '') {
+  const lower = String(text || '').toLowerCase();
+  return KNOWN_SKILLS_PATTERN.filter(skill => {
+    const escaped = skill.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i').test(lower);
+  });
+}
+
+function extractExperienceRange(text = '') {
+  const str = String(text || '');
+  if (/\bfresher\b|\bentry[\s-]level\b|\bgraduate trainee\b/i.test(str)) {
+    const range = str.match(/(\d+)\s*[-–to]+\s*(\d+)\s*(?:yrs?|years?)/i);
+    if (range) return { min: Number(range[1]), max: Number(range[2]) };
+    return { min: 0, max: 1 };
+  }
+  const rangeMatch = str.match(/(\d+)\s*[-–to]+\s*(\d+)\s*(?:yrs?|years?)/i);
+  if (rangeMatch) return { min: Number(rangeMatch[1]), max: Number(rangeMatch[2]) };
+  const plusMatch = str.match(/(\d+)\s*\+\s*(?:yrs?|years?)/i);
+  if (plusMatch) return { min: Number(plusMatch[1]), max: null };
+  return { min: null, max: null };
+}
+
+function inferWorkMode(text = '') {
+  const str = String(text || '').toLowerCase();
+  if (/\bremote\b|\bwork from home\b|\bwfh\b/.test(str)) return 'remote';
+  if (/\bhybrid\b/.test(str)) return 'hybrid';
+  if (/\bonsite\b|\bon-site\b|\bin[\s-]office\b/.test(str)) return 'onsite';
+  return 'onsite';
+}
+
+function inferEmploymentType(text = '') {
+  const str = String(text || '').toLowerCase();
+  if (/\bintern\b|\binternship\b/.test(str)) return 'internship';
+  if (/\bcontract\b|\bfreelance\b/.test(str)) return 'contract';
+  return 'full_time';
+}
+
+/**
+ * Parses pasted Job Description text into structured fields without fabricating employer data.
+ */
+export function parseJobDescriptionText(jdText = '', overrides = {}) {
+  const clean = String(jdText || '').trim();
+  const lines = clean.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  let title = overrides.title ? String(overrides.title).trim() : '';
+  if (!title) {
+    const titleHeader = clean.match(/(?:Job\s*Title|Role|Position)\s*[:\-]\s*([^\n\r]{3,90})/i);
+    title = titleHeader ? titleHeader[1].trim() : (lines[0] || '').slice(0, 90);
+  }
+
+  let company = overrides.company ? String(overrides.company).trim() : '';
+  if (!company) {
+    const compHeader = clean.match(/(?:Company|Organization|Employer)\s*[:\-]\s*([^\n\r]{2,70})/i);
+    const aboutComp = clean.match(/\bAbout\s+([A-Z][A-Za-z0-9&.\- ]{2,45})(?:\n|:|\s+is\b)/);
+    company = compHeader ? compHeader[1].trim() : (aboutComp ? aboutComp[1].trim() : '');
+  }
+
+  let location = overrides.location ? String(overrides.location).trim() : '';
+  if (!location) {
+    const locHeader = clean.match(/(?:Location|City|Workplace)\s*[:\-]\s*([^\n\r]{2,60})/i);
+    const cityMatch = clean.match(/\b(Bengaluru|Bangalore|Hyderabad|Pune|Mumbai|Chennai|Gurugram|Noida|Delhi|Kolkata|Remote)\b/i);
+    location = locHeader ? locHeader[1].trim() : (cityMatch ? cityMatch[1] : '');
+  }
+
+  const exp = extractExperienceRange(clean);
+  const salaryMatch = clean.match(/(?:₹|INR|Rs\.?|\$)\s*\d[\d,.]*(?:\s*[-–to]+\s*(?:₹|INR|Rs\.?|\$)?\s*\d[\d,.]*)?\s*(?:LPA|lac|lakhs|per annum|k|K|\/year|\/yr)?/i);
+  const skills = extractSkillsFromText(clean);
+
+  return {
+    title: title || 'Pasted Job Opportunity',
+    company: company || '',
+    location: location || 'India',
+    workMode: overrides.workMode || inferWorkMode(clean),
+    employmentType: overrides.employmentType || inferEmploymentType(clean),
+    experienceMin: overrides.experienceMin ?? exp.min,
+    experienceMax: overrides.experienceMax ?? exp.max,
+    salary: overrides.salary || (salaryMatch ? salaryMatch[0].trim() : ''),
+    postedAt: overrides.postedAt || null,
+    url: overrides.url ? String(overrides.url).trim() : '',
+    canonicalUrl: overrides.url ? normalizeCanonicalUrl(overrides.url) : '',
+    source: overrides.source || 'manual_jd',
+    skills,
+    description: clean,
+    extractionMeta: {
+      titleSource: overrides.title ? 'manual' : 'extracted',
+      companySource: overrides.company ? 'manual' : (company ? 'extracted' : 'unavailable'),
+      locationSource: overrides.location ? 'manual' : (location ? 'extracted' : 'inferred')
+    }
+  };
+}
+
+function parseJsonLdJobPosting(html = '') {
+  const scripts = String(html || '').match(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+  for (const tag of scripts) {
+    const inner = tag.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '').trim();
+    try {
+      const parsed = JSON.parse(inner);
+      const candidates = Array.isArray(parsed) ? parsed : (Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed]);
+      const posting = candidates.find(item => {
+        const t = item?.['@type'];
+        return t === 'JobPosting' || (Array.isArray(t) && t.includes('JobPosting'));
+      });
+      if (posting) {
+        const locObj = Array.isArray(posting.jobLocation) ? posting.jobLocation[0] : posting.jobLocation;
+        const addr = locObj?.address || {};
+        const locParts = [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(Boolean);
+        return {
+          title: decodeHtmlEntities(posting.title || ''),
+          company: decodeHtmlEntities(posting.hiringOrganization?.name || ''),
+          location: decodeHtmlEntities(locParts.join(', ')) || (posting.jobLocationType === 'TELECOMMUTE' ? 'Remote' : ''),
+          workMode: posting.jobLocationType === 'TELECOMMUTE' ? 'remote' : null,
+          employmentType: Array.isArray(posting.employmentType) ? posting.employmentType[0] : (posting.employmentType || ''),
+          postedAt: posting.datePosted || null,
+          description: decodeHtmlEntities(posting.description || '')
+        };
+      }
+    } catch {
+      // ignore malformed JSON-LD blocks
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts public job metadata from a single URL without bypassing login, CAPTCHAs, or bot walls.
+ */
+export async function extractJobFromUrl(rawUrl, fetchRemote = true) {
+  const url = String(rawUrl || '').trim();
+  if (!/^https?:\/\/.+/i.test(url)) {
+    return { extractionSuccess: false, extractionError: 'Invalid HTTP/HTTPS URL.', url };
+  }
+
+  const sourceDef = resolveSource(url);
+  if (isRestrictedSearchResultsUrl(url) || isLinkedInSearchUrl(url)) {
+    return {
+      extractionSuccess: false,
+      extractionError: `${sourceDef.name} search-results or anti-bot pages cannot be auto-extracted as a single job. Paste the job description or enter details manually.`,
+      url,
+      source: sourceDef.id
+    };
+  }
+
+  if (!fetchRemote) {
+    return {
+      extractionSuccess: false,
+      extractionError: 'Remote fetch disabled in offline/test mode.',
+      url,
+      source: sourceDef.id
+    };
+  }
+
+  const liJobId = extractLinkedInJobId(url);
+  if (liJobId) {
+    try {
+      const canonicalLiUrl = `https://www.linkedin.com/jobs/view/${liJobId}/`;
+      const html = await fetchHtmlWithTimeout(`https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${liJobId}`);
+      const parsed = parseLinkedInGuestJobHtml(html, canonicalLiUrl);
+      if (parsed) {
+        return {
+          extractionSuccess: true,
+          extractedJob: {
+            ...parsed,
+            workMode: inferWorkMode(parsed.description || parsed.location),
+            employmentType: inferEmploymentType(parsed.title + ' ' + parsed.description),
+            skills: extractSkillsFromText(parsed.description)
+          }
+        };
+      }
+    } catch (err) {
+      return {
+        extractionSuccess: false,
+        extractionError: `LinkedIn public guest extraction failed (${err.message}). Paste the job description or enter details manually.`,
+        url,
+        source: 'linkedin'
+      };
+    }
+  }
+
+  try {
+    const html = await fetchHtmlWithTimeout(url);
+    if (/cf-browser-verification|captcha|verify you are human|access denied/i.test(html)) {
+      return {
+        extractionSuccess: false,
+        extractionError: `${sourceDef.name} presented bot protection / CAPTCHA. Automated bypass is disabled; paste the job description or enter details manually.`,
+        url,
+        source: sourceDef.id
+      };
+    }
+
+    const jsonLd = parseJsonLdJobPosting(html);
+    if (jsonLd && jsonLd.title) {
+      const desc = jsonLd.description || '';
+      const exp = extractExperienceRange(desc);
+      return {
+        extractionSuccess: true,
+        extractedJob: {
+          title: jsonLd.title,
+          company: jsonLd.company || '',
+          location: jsonLd.location || 'India',
+          workMode: jsonLd.workMode || inferWorkMode(desc || jsonLd.location),
+          employmentType: inferEmploymentType(jsonLd.employmentType || desc),
+          experienceMin: exp.min,
+          experienceMax: exp.max,
+          postedAt: jsonLd.postedAt,
+          url,
+          canonicalUrl: normalizeCanonicalUrl(url),
+          source: sourceDef.id,
+          skills: extractSkillsFromText(desc),
+          description: desc
+        }
+      };
+    }
+
+    const ogTitle = html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1]
+      || html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+      || '';
+    const ogDesc = html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i)?.[1]
+      || html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i)?.[1]
+      || '';
+
+    const cleanTitle = decodeHtmlEntities(ogTitle).split('|')[0].split(' - ')[0].trim();
+    const cleanDesc = decodeHtmlEntities(ogDesc);
+
+    if (!cleanTitle) {
+      return {
+        extractionSuccess: false,
+        extractionError: `Could not extract structured job fields from ${sourceDef.name}. Paste the job description or enter details manually.`,
+        url,
+        source: sourceDef.id
+      };
+    }
+
+    return {
+      extractionSuccess: true,
+      partialExtraction: !cleanDesc,
+      extractedJob: {
+        title: cleanTitle,
+        company: '',
+        location: 'India',
+        workMode: inferWorkMode(cleanDesc),
+        employmentType: inferEmploymentType(cleanTitle + ' ' + cleanDesc),
+        url,
+        canonicalUrl: normalizeCanonicalUrl(url),
+        source: sourceDef.id,
+        skills: extractSkillsFromText(cleanDesc),
+        description: cleanDesc
+      }
+    };
+  } catch (err) {
+    return {
+      extractionSuccess: false,
+      extractionError: `Unable to fetch URL (${err.message}). Paste the job description or enter details manually.`,
+      url,
+      source: sourceDef.id
+    };
+  }
+}
+
+/**
+ * Universal Quick Import workflow (Phase 25):
+ * Supports 'url', 'jd', or 'manual' mode with preview, duplicate detection,
+ * existing record update, and profile match evaluation.
+ */
+export async function quickImportJob(payload = {}) {
+  const {
+    mode = 'url',
+    action = 'preview',
+    url = '',
+    jdText = '',
+    fetchRemote = true,
+    updateExisting = false,
+    job: manualOverrides = {}
+  } = payload || {};
+
+  let extractionSuccess = true;
+  let extractionError = null;
+  let candidate = null;
+
+  if (mode === 'url' && action === 'preview' && !manualOverrides.title) {
+    const ext = await extractJobFromUrl(url, fetchRemote);
+    extractionSuccess = ext.extractionSuccess;
+    extractionError = ext.extractionError || null;
+    candidate = ext.extractedJob || {
+      title: '',
+      company: '',
+      location: 'Bengaluru, India',
+      workMode: 'onsite',
+      employmentType: 'full_time',
+      url: String(url || '').trim(),
+      canonicalUrl: url ? normalizeCanonicalUrl(url) : '',
+      source: resolveSource(url || 'other').id,
+      skills: [],
+      description: ''
+    };
+  } else if (mode === 'jd') {
+    candidate = parseJobDescriptionText(jdText || manualOverrides.description || '', {
+      ...manualOverrides,
+      url: url || manualOverrides.url || ''
+    });
+  } else {
+    const rawUrl = String(manualOverrides.url || url || '').trim();
+    const sourceDef = resolveSource(manualOverrides.source || rawUrl || 'manual');
+    candidate = {
+      title: String(manualOverrides.title || '').trim(),
+      company: String(manualOverrides.company || '').trim(),
+      location: String(manualOverrides.location || 'Bengaluru, India').trim(),
+      workMode: manualOverrides.workMode || inferWorkMode(manualOverrides.description || ''),
+      employmentType: manualOverrides.employmentType || 'full_time',
+      experienceMin: manualOverrides.experienceMin ?? null,
+      experienceMax: manualOverrides.experienceMax ?? null,
+      salary: manualOverrides.salary || '',
+      postedAt: manualOverrides.postedAt || null,
+      url: rawUrl,
+      canonicalUrl: rawUrl ? normalizeCanonicalUrl(rawUrl) : '',
+      source: sourceDef.id,
+      skills: extractSkillsFromText(manualOverrides.description || ''),
+      description: String(manualOverrides.description || '').trim()
+    };
+  }
+
+  const evalInput = {
+    ...candidate,
+    company: candidate.company || 'External Employer',
+    required_skills: Array.isArray(candidate.skills) ? candidate.skills.join(', ') : '',
+    experience_min: candidate.experienceMin ?? null,
+    experience_max: candidate.experienceMax ?? null,
+    work_mode: candidate.workMode || 'onsite'
+  };
+  const evaluation = candidate.title ? evaluateJobFit(evalInput) : null;
+  const existing = (candidate.url || (candidate.title && candidate.company))
+    ? checkExistingJobInDb({ ...candidate, company: candidate.company || 'External Employer' })
+    : null;
+
+  let existingRecord = null;
+  if (existing) {
+    const db = getDatabase();
+    existingRecord = db.prepare('SELECT id, title, company, location, url, source, status, created_at FROM jobs WHERE id = ?').get(existing.id);
+  }
+
+  if (action === 'preview') {
+    return {
+      success: true,
+      preview: true,
+      mode,
+      extractionSuccess,
+      extractionError,
+      extractedJob: candidate,
+      evaluation,
+      duplicate: Boolean(existingRecord),
+      existingJob: existingRecord
+    };
+  }
+
+  if (!candidate.title) {
+    throw new Error('Job title is required to save.');
+  }
+  if (!candidate.company) {
+    throw new Error('Company name is required (please enter the employer name).');
+  }
+  if (!candidate.url && !candidate.description) {
+    throw new Error('Provide either a Job URL or a Job Description.');
+  }
+
+  const jobPayload = {
+    title: candidate.title,
+    company: candidate.company,
+    location: candidate.location || 'Bengaluru, India',
+    url: candidate.url || `manual://careeros/${Date.now()}`,
+    canonicalUrl: candidate.canonicalUrl || (candidate.url ? normalizeCanonicalUrl(candidate.url) : ''),
+    source: candidate.source || (mode === 'jd' ? 'manual_jd' : 'manual'),
+    sourceConfidence: 0.9,
+    description: candidate.description || `Imported listing: ${candidate.title} at ${candidate.company}`,
+    salary: candidate.salary || null,
+    postedAt: candidate.postedAt || null,
+    experienceMin: candidate.experienceMin ?? null,
+    experienceMax: candidate.experienceMax ?? null,
+    workMode: candidate.workMode || 'onsite',
+    employmentType: candidate.employmentType || 'full_time',
+    requiredSkills: Array.isArray(candidate.skills) ? candidate.skills.join(', ') : null,
+    status: 'discovered'
+  };
+
+  if (existingRecord && !updateExisting) {
+    return {
+      success: true,
+      preview: false,
+      duplicate: true,
+      updatedExisting: false,
+      jobId: existingRecord.id,
+      existingJob: existingRecord,
+      evaluation
+    };
+  }
+
+  if (existingRecord && updateExisting) {
+    const db = getDatabase();
+    db.prepare(`
+      UPDATE jobs
+      SET location = COALESCE(NULLIF(?, ''), location),
+          description = CASE WHEN length(?) > length(COALESCE(description, '')) THEN ? ELSE description END,
+          salary = COALESCE(NULLIF(?, ''), salary),
+          work_mode = COALESCE(NULLIF(?, ''), work_mode),
+          employment_type = COALESCE(NULLIF(?, ''), employment_type),
+          posted_at = COALESCE(?, posted_at),
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      jobPayload.location,
+      jobPayload.description,
+      jobPayload.description,
+      jobPayload.salary,
+      jobPayload.workMode,
+      jobPayload.employmentType,
+      jobPayload.postedAt,
+      existingRecord.id
+    );
+    const saveRes = saveOrUpdateJob({ ...jobPayload, externalSlug: undefined });
+    return {
+      success: true,
+      preview: false,
+      duplicate: true,
+      updatedExisting: true,
+      jobId: existingRecord.id,
+      existingJob: existingRecord,
+      evaluation: saveRes.evaluation || evaluation
+    };
+  }
+
+  const saveRes = saveOrUpdateJob(jobPayload);
+  return {
+    success: true,
+    preview: false,
+    duplicate: !saveRes.isNew,
+    updatedExisting: false,
+    jobId: saveRes.jobId,
+    job: jobPayload,
+    evaluation: saveRes.evaluation || evaluation
   };
 }

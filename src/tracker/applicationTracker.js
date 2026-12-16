@@ -7,6 +7,7 @@
 import { getDatabase } from '../db/schema.js';
 import { getPortalSupportMatrix } from '../automation/portalAdapters/portalRegistry.js';
 import { normalizeCanonicalUrl, extractAtsJobId } from '../discovery/urlNormalizer.js';
+import { createFollowUpReminder } from './followUpManager.js';
 
 export const VALID_APPLICATION_STATUSES = [
   'discovered',
@@ -137,6 +138,16 @@ export function updateApplicationStatus(jobId, newStatus, { notes = '', confirma
   });
 
   const updatedNotes = notes ? `${existing.notes ? existing.notes + ' | ' : ''}${notes}` : existing.notes;
+  const isAppliedLike = ['submitted', 'applied', 'user_submitted'].includes(newStatus);
+  const shouldSaveSnapshot = ['saved', 'interested', 'preparing', 'ready_for_review', 'submitted', 'applied', 'user_submitted'].includes(newStatus);
+
+  const jobRow = db.prepare('SELECT id, title, company, description FROM jobs WHERE id = ?').get(jobId);
+  const snapshotToSave = (shouldSaveSnapshot && !existing.jd_snapshot && jobRow?.description)
+    ? jobRow.description
+    : existing.jd_snapshot || null;
+  const snapshotSavedAt = (shouldSaveSnapshot && !existing.jd_snapshot && jobRow?.description)
+    ? now
+    : (existing.jd_saved_at || null);
 
   db.prepare(`
     UPDATE applications 
@@ -144,8 +155,10 @@ export function updateApplicationStatus(jobId, newStatus, { notes = '', confirma
         notes = ?,
         confirmation_number = COALESCE(?, confirmation_number),
         user_approved = CASE WHEN ? = 1 THEN 1 ELSE user_approved END,
-        applied_date = CASE WHEN ? = 'submitted' THEN ? ELSE applied_date END,
+        applied_date = CASE WHEN ? = 1 THEN COALESCE(applied_date, ?) ELSE applied_date END,
         status_history_json = ?,
+        jd_snapshot = COALESCE(jd_snapshot, ?),
+        jd_saved_at = COALESCE(jd_saved_at, ?),
         updated_at = datetime('now')
     WHERE job_id = ?
   `).run(
@@ -153,11 +166,33 @@ export function updateApplicationStatus(jobId, newStatus, { notes = '', confirma
     updatedNotes,
     confirmationNumber,
     userConfirmed ? 1 : 0,
-    newStatus,
+    isAppliedLike ? 1 : 0,
     now,
     JSON.stringify(history),
+    snapshotToSave,
+    snapshotSavedAt,
     jobId
   );
+
+  // Auto-schedule 7-day follow-up reminder when an application is marked submitted/applied
+  let followUpReminder = null;
+  if (isAppliedLike) {
+    try {
+      const followUpDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      followUpReminder = createFollowUpReminder({
+        jobId,
+        applicationId: existing.id,
+        reminderType: 'application_follow_up',
+        title: `Follow up on ${jobRow?.title || 'Application'} at ${jobRow?.company || 'Company'}`,
+        dueDate: followUpDate,
+        priority: 'medium',
+        notes: 'Auto-scheduled 7-day follow-up after confirmed submission.',
+        suggestedAction: 'Check portal status or send polite follow-up to hiring contact.'
+      });
+    } catch {
+      // Non-fatal: status update still succeeds
+    }
+  }
 
   // Sync jobs table status
   const jobStatusMap = {
@@ -196,7 +231,8 @@ export function updateApplicationStatus(jobId, newStatus, { notes = '', confirma
     jobId,
     previousStatus: existing.status,
     newStatus,
-    updatedAt: now
+    updatedAt: now,
+    followUpReminder
   };
 }
 
@@ -327,4 +363,138 @@ export function undoSubmittedApplication(jobId, reason = 'User undid submitted s
 
   db.prepare(`UPDATE jobs SET status = 'discovered', updated_at = datetime('now') WHERE id = ?`).run(jobId);
   return getApplicationByJobId(jobId);
+}
+
+/**
+ * Preserves a job's full description snapshot on its application record for interview prep,
+ * even if the live posting is later edited or taken down.
+ */
+export function saveJobJdSnapshot(jobId, { force = false } = {}) {
+  const db = getDatabase();
+  const job = db.prepare(`
+    SELECT id, title, company, location, url, source, description, required_skills, preferred_skills, posted_at
+    FROM jobs WHERE id = ?
+  `).get(jobId);
+
+  if (!job) {
+    throw new Error(`Job #${jobId} not found.`);
+  }
+
+  const snapshotText = job.description && job.description.trim()
+    ? job.description
+    : `${job.title} @ ${job.company} (${job.location || 'India'})\nRequired Skills: ${job.required_skills || 'N/A'}\nURL: ${job.url || 'N/A'}`;
+  const now = new Date().toISOString();
+
+  const existing = db.prepare('SELECT id, jd_snapshot, jd_saved_at FROM applications WHERE job_id = ?').get(jobId);
+  if (!existing) {
+    db.prepare(`
+      INSERT INTO applications (
+        job_id, portal_type, resume_version, applied_date, user_approved,
+        notes, status, job_url, job_source, checklist_json, screening_answers_json, status_history_json,
+        jd_snapshot, jd_saved_at
+      ) VALUES (?, ?, 'v1_Resume.pdf', NULL, 0, ?, 'saved', ?, ?, '[]', '{}', '[]', ?, ?)
+    `).run(
+      jobId,
+      job.source || 'Direct',
+      `JD snapshot archived for ${job.title} @ ${job.company}`,
+      job.url || '',
+      job.source || 'direct',
+      snapshotText,
+      now
+    );
+  } else if (force || !existing.jd_snapshot) {
+    db.prepare(`
+      UPDATE applications
+      SET jd_snapshot = ?, jd_saved_at = ?, updated_at = datetime('now')
+      WHERE job_id = ?
+    `).run(snapshotText, now, jobId);
+  }
+
+  return getJobJdSnapshot(jobId);
+}
+
+export function getJobJdSnapshot(jobId) {
+  const db = getDatabase();
+  const row = db.prepare(`
+    SELECT j.id as job_id, j.title, j.company, j.location, j.url, j.source, j.description as live_description,
+           a.status as application_status, a.jd_snapshot, a.jd_saved_at
+    FROM jobs j
+    LEFT JOIN applications a ON a.job_id = j.id
+    WHERE j.id = ?
+  `).get(jobId);
+
+  if (!row) return null;
+  return {
+    jobId: row.job_id,
+    title: row.title,
+    company: row.company,
+    location: row.location,
+    url: row.url,
+    source: row.source,
+    applicationStatus: row.application_status || null,
+    jdSnapshot: row.jd_snapshot || null,
+    jdSavedAt: row.jd_saved_at || null,
+    liveDescription: row.live_description || null
+  };
+}
+
+/**
+ * Summarizes application pipeline counts, portal breakdown, JD snapshot coverage,
+ * and pending/overdue follow-up reminders.
+ */
+export function getApplicationReportSummary() {
+  const db = getDatabase();
+  const statusRows = db.prepare(`
+    SELECT COALESCE(status, 'unknown') as status, COUNT(*) as count
+    FROM applications
+    GROUP BY status
+    ORDER BY count DESC
+  `).all();
+
+  const portalRows = db.prepare(`
+    SELECT COALESCE(portal_type, job_source, 'direct') as portal, COUNT(*) as count
+    FROM applications
+    GROUP BY portal
+    ORDER BY count DESC
+  `).all();
+
+  const counts = db.prepare(`
+    SELECT
+      COUNT(*) as totalApplications,
+      SUM(CASE WHEN status IN ('submitted', 'applied', 'user_submitted') THEN 1 ELSE 0 END) as appliedCount,
+      SUM(CASE WHEN status IN ('interview', 'assessment') THEN 1 ELSE 0 END) as activeInterviewCount,
+      SUM(CASE WHEN status = 'offer' THEN 1 ELSE 0 END) as offerCount,
+      SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) as rejectedCount,
+      SUM(CASE WHEN jd_snapshot IS NOT NULL AND jd_snapshot != '' THEN 1 ELSE 0 END) as jdSnapshotsSaved
+    FROM applications
+  `).get();
+
+  const pendingReminders = db.prepare(`
+    SELECT r.*, j.title as job_title, j.company as job_company
+    FROM follow_up_reminders r
+    LEFT JOIN jobs j ON r.job_id = j.id
+    WHERE r.status = 'pending'
+    ORDER BY r.due_date ASC
+    LIMIT 25
+  `).all();
+
+  const today = new Date().toISOString().slice(0, 10);
+  const overdueReminders = pendingReminders.filter(r => r.due_date && r.due_date.slice(0, 10) < today);
+
+  return {
+    generatedAt: new Date().toISOString(),
+    totals: {
+      totalApplications: counts?.totalApplications || 0,
+      appliedCount: counts?.appliedCount || 0,
+      activeInterviewCount: counts?.activeInterviewCount || 0,
+      offerCount: counts?.offerCount || 0,
+      rejectedCount: counts?.rejectedCount || 0,
+      jdSnapshotsSaved: counts?.jdSnapshotsSaved || 0
+    },
+    byStatus: Object.fromEntries(statusRows.map(r => [r.status, r.count])),
+    byPortal: Object.fromEntries(portalRows.map(r => [r.portal, r.count])),
+    pendingFollowUps: pendingReminders.length,
+    overdueFollowUps: overdueReminders.length,
+    upcomingReminders: pendingReminders.slice(0, 10)
+  };
 }

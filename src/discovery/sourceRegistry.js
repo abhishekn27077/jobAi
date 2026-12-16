@@ -188,7 +188,7 @@ export const SOURCES = [
     id: 'freehire',
     name: 'FreeHire',
     slug: 'freehire',
-    dbAliases: ['freehire', 'instahyre'],
+    dbAliases: ['freehire'],
     tier: SOURCE_TIERS.LIVE_AGGREGATOR,
     integrationType: SOURCE_TIERS.LIVE_AGGREGATOR,
     integrationLevel: INTEGRATION_LEVELS.FULLY_INTEGRATED,
@@ -931,7 +931,11 @@ export function resolveSource(rawSource) {
   if (clean.includes('lever')) return SOURCES.find(s => s.id === 'lever');
   if (clean.includes('ashby')) return SOURCES.find(s => s.id === 'ashby');
   if (clean.includes('smartrecruiter')) return SOURCES.find(s => s.id === 'smartrecruiters');
-  if (clean.includes('freehire') || clean.includes('instahyre')) return SOURCES.find(s => s.id === 'freehire');
+  if (clean.includes('freehire')) return SOURCES.find(s => s.id === 'freehire');
+  if (clean.includes('instahyre')) return { id: 'instahyre', name: 'Instahyre', tier: SOURCE_TIERS.RESTRICTED_EXTERNAL, supportsDirectIngestion: false };
+  if (clean.includes('shine.com') || clean === 'shine') return { id: 'shine', name: 'Shine', tier: SOURCE_TIERS.RESTRICTED_EXTERNAL, supportsDirectIngestion: false };
+  if (clean.includes('jobleads')) return { id: 'jobleads', name: 'JobLeads', tier: SOURCE_TIERS.RESTRICTED_EXTERNAL, supportsDirectIngestion: false };
+  if (clean.includes('workday') || clean.includes('myworkdayjobs')) return { id: 'workday', name: 'Workday', tier: SOURCE_TIERS.DIRECT_ATS, supportsDirectIngestion: true };
   if (clean.includes('workable')) return SOURCES.find(s => s.id === 'workable');
   if (clean.includes('recruitee')) return SOURCES.find(s => s.id === 'career_pages');
   if (clean.includes('naukri')) return SOURCES.find(s => s.id === 'naukri');

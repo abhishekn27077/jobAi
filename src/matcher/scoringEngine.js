@@ -1,8 +1,10 @@
 import { getAllCandidateSkills, loadCandidateProfile } from '../profile/profileManager.js';
 import { classifyDegreeRequirement, DEGREE_CLASSIFICATIONS, ELIGIBILITY_STATUSES } from './degreeClassifier.js';
+import { classifyJobCategory, isNonTechnicalExclusion } from '../discovery/itTaxonomy.js';
 import {
   detectListingQuality,
   classifyJobEligibility,
+  classifyJobFreshness,
   calculateJobPriority,
   generateExplainableMatch,
   calculateEvidenceBreakdown,
@@ -18,7 +20,95 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PREFS_PATH = path.resolve(__dirname, '../../config/preferences.json');
 
-export function evaluateJobFit(job) {
+/**
+ * Evaluates strict fresher eligibility from structured experience fields and full JD text.
+ * Returns one of: 'ELIGIBLE' | 'EXPERIENCED_EXCLUDED' | 'NEEDS_VERIFICATION' | 'DEGREE_EXCLUDED'
+ */
+export function evaluateStrictFresherEligibility(job = {}, degreeEvalInput = null) {
+  const title = String(job.title || '');
+  const titleLower = title.toLowerCase();
+  const desc = String(job.description || '');
+  const descLower = desc.toLowerCase();
+  const combined = `${title} ${desc}`;
+
+  const degreeEval = degreeEvalInput || classifyDegreeRequirement(desc || combined);
+  if (degreeEval.isStrictlyIneligible) {
+    return {
+      status: 'DEGREE_EXCLUDED',
+      fresherEligible: false,
+      parsedExpMin: null,
+      parsedExpMax: null,
+      reason: `Degree restriction: ${degreeEval.reason}`
+    };
+  }
+
+  const seniorTitleRegex = /\b(senior|sr\.?|lead|principal|staff|architect|director|head\s+of|vp|manager|experienced\s+consultant)\b/i;
+  if (seniorTitleRegex.test(titleLower)) {
+    return {
+      status: 'EXPERIENCED_EXCLUDED',
+      fresherEligible: false,
+      parsedExpMin: null,
+      parsedExpMax: null,
+      reason: `Senior/Lead/Manager title detected (${title}).`
+    };
+  }
+
+  const structMin = job.experienceMin !== undefined ? job.experienceMin : (job.experience_min !== undefined ? job.experience_min : null);
+  const structMax = job.experienceMax !== undefined ? job.experienceMax : (job.experience_max !== undefined ? job.experience_max : null);
+
+  let parsedMin = structMin !== null && structMin !== undefined && !Number.isNaN(Number(structMin)) ? Number(structMin) : null;
+  let parsedMax = structMax !== null && structMax !== undefined && !Number.isNaN(Number(structMax)) ? Number(structMax) : null;
+
+  // Parse explicit experience ranges from JD if structured fields are missing
+  if (parsedMin === null) {
+    const rangeMatch = combined.match(/\b(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b/i);
+    if (rangeMatch) {
+      parsedMin = Number(rangeMatch[1]);
+      parsedMax = Number(rangeMatch[2]);
+    } else {
+      const minMatch = combined.match(/(?:minimum|at\s+least|min\.?|requires?)\s*(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b/i)
+        || combined.match(/\b(\d{1,2})\s*\+\s*(?:years?|yrs?)\b/i);
+      if (minMatch) {
+        parsedMin = Number(minMatch[1]);
+      }
+    }
+  }
+
+  // Strict exclusion of 1+ / 2+ / 3+ / 5+ years of required experience
+  if (parsedMin !== null && parsedMin >= 1) {
+    return {
+      status: 'EXPERIENCED_EXCLUDED',
+      fresherEligible: false,
+      parsedExpMin: parsedMin,
+      parsedExpMax: parsedMax,
+      reason: `Requires ${parsedMin}${parsedMax ? `-${parsedMax}` : '+'} years of prior experience.`
+    };
+  }
+
+  const positiveFresherRegex = /\b(fresher|freshers|0\s*[-–to]+\s*[12]\s*(?:years?|yrs?)|0\s*(?:years?|yrs?)|0\+\s*(?:years?|yrs?)|graduate\s*(?:software\s*)?(?:engineer\s*)?trainee|entry[\s-]level|2025\s*batch|2026\s*batch|no\s+prior\s+experience)\b/i;
+  const internOrTraineeTitle = /\b(intern|internship|trainee|graduate)\b/i;
+
+  if ((parsedMin !== null && parsedMin === 0) || positiveFresherRegex.test(combined) || internOrTraineeTitle.test(titleLower)) {
+    return {
+      status: 'ELIGIBLE',
+      fresherEligible: true,
+      parsedExpMin: parsedMin ?? 0,
+      parsedExpMax: parsedMax ?? 1,
+      reason: 'Confirmed fresher / 0-2 yrs / entry-level / trainee / internship eligibility.'
+    };
+  }
+
+  // Do NOT treat every "Junior" title as automatically eligible unless JD confirms no prior experience
+  return {
+    status: 'NEEDS_VERIFICATION',
+    fresherEligible: false,
+    parsedExpMin: parsedMin,
+    parsedExpMax: parsedMax,
+    reason: 'Experience requirement is unknown or unverified in job description (excluded in strict fresher mode).'
+  };
+}
+
+export function evaluateJobFit(job, { strictFresher = true } = {}) {
   const profile = loadCandidateProfile();
   const preferences = JSON.parse(fs.readFileSync(PREFS_PATH, 'utf-8'));
 
@@ -29,48 +119,33 @@ export function evaluateJobFit(job) {
   // 1. Degree Eligibility Check (Conservative 5-tier classification)
   const degreeEval = classifyDegreeRequirement(job.description || textToScan);
 
-  // 2. Seniority & Fresher Eligibility Check (Weight: 30)
-  let seniorityScore = 20; // default baseline
-  let fresherEligible = true;
-  const seniorKeywords = preferences.filtering.strictExcludeKeywords || [];
-  const fresherKeywords = preferences.filtering.positiveFresherKeywords || [];
+  // 2. Seniority & Strict Fresher Eligibility Check (Weight: 30)
+  const strictEval = evaluateStrictFresherEligibility(job, degreeEval);
+  const expMin = strictEval.parsedExpMin;
+  const expMax = strictEval.parsedExpMax;
+  const hasSeniorTitle = strictEval.status === 'EXPERIENCED_EXCLUDED' && /\b(senior|sr\.?|lead|principal|staff|architect|director|head\s+of|vp|manager|experienced\s+consultant)\b/i.test(titleLower);
+  const hasFresherKeyword = strictEval.status === 'ELIGIBLE';
 
-  // Strict Senior / Lead check in title
-  const hasSeniorTitle = seniorKeywords.some(kw => {
-    const regex = new RegExp(`\\b${kw}\\b`, 'i');
-    return regex.test(titleLower);
-  });
+  let seniorityScore = 0;
+  let fresherEligible = false;
 
-  const hasFresherKeyword = fresherKeywords.some(kw => textToScan.includes(kw));
-
-  // Check experience numbers
-  const expMin = job.experienceMin !== undefined ? job.experienceMin : (job.experience_min !== undefined ? job.experience_min : null);
-  const expMax = job.experienceMax !== undefined ? job.experienceMax : (job.experience_max !== undefined ? job.experience_max : null);
-
-  if (degreeEval.isStrictlyIneligible) {
-    // Explicit B.Tech-only restriction with no MCA/equivalent acceptance
+  if (strictEval.status === 'DEGREE_EXCLUDED' || strictEval.status === 'EXPERIENCED_EXCLUDED') {
     seniorityScore = 0;
     fresherEligible = false;
-  } else if (hasSeniorTitle) {
-    seniorityScore = 0;
-    fresherEligible = false;
-  } else if (expMin !== null && expMin > 2) {
-    seniorityScore = 0;
-    fresherEligible = false;
-  } else if (expMax !== null && expMax > 3 && expMin !== null && expMin >= 3) {
-    seniorityScore = 0;
-    fresherEligible = false;
-  } else if (hasFresherKeyword || (expMin !== null && expMin <= 1)) {
-    seniorityScore = 30; // Maximum fresher fit
+  } else if (strictEval.status === 'ELIGIBLE') {
+    seniorityScore = 30;
     fresherEligible = true;
   } else if (!titleLower.trim()) {
-    // Missing title or blank job record cannot claim fresher eligibility or baseline seniority
     seniorityScore = 0;
     fresherEligible = false;
-  } else {
-    // Tolerable 0-2 years range
-    seniorityScore = 20;
+  } else if (!strictFresher) {
+    // Non-strict mode allows unknown experience for manual review
+    seniorityScore = 15;
     fresherEligible = true;
+  } else {
+    // Strict Fresher Mode: unknown experience is NOT automatically fresher-eligible
+    seniorityScore = 10;
+    fresherEligible = false;
   }
 
   // 2. Skills Match (Weight: 30)
@@ -79,19 +154,22 @@ export function evaluateJobFit(job) {
   const missingSkills = [];
 
   const keyTechTerms = [
-    { name: 'Java', pattern: /\bjava\b/i, weight: 6 },
-    { name: 'Spring Boot', pattern: /\bspring(\s*boot)?\b/i, weight: 6 },
-    { name: 'React', pattern: /\breact(\.js)?\b/i, weight: 5 },
-    { name: 'MySQL', pattern: /\bmysql\b/i, weight: 4 },
-    { name: 'PostgreSQL', pattern: /\bpostgres(ql)?\b/i, weight: 4 },
+    { name: 'Java', pattern: /\bjava\b/i, weight: 5 },
+    { name: 'Spring Boot', pattern: /\bspring(\s*boot)?\b/i, weight: 5 },
+    { name: 'React', pattern: /\breact(\.js)?\b/i, weight: 4 },
+    { name: 'SQL', pattern: /\b(sql|mysql|postgresql)\b/i, weight: 4 },
     { name: 'REST APIs', pattern: /\brest(ful)?(\s*api)?\b/i, weight: 4 },
     { name: 'JavaScript', pattern: /\bjavascript|es6\b/i, weight: 3 },
     { name: 'TypeScript', pattern: /\btypescript\b/i, weight: 3 },
-    { name: 'Python', pattern: /\bpython\b/i, weight: 3 },
+    { name: 'Python', pattern: /\bpython|django|flask|fastapi\b/i, weight: 4 },
     { name: 'Hibernate/JPA', pattern: /\bhibernate|jpa\b/i, weight: 3 },
+    { name: 'HTML/CSS', pattern: /\b(html|css)\b/i, weight: 3 },
+    { name: 'Git/GitHub', pattern: /\b(git|github)\b/i, weight: 2 },
     { name: 'Node.js', pattern: /\bnode(\.js)?\b/i, weight: 2 },
     { name: 'MongoDB', pattern: /\bmongodb\b/i, weight: 2 },
-    { name: 'OpenCV / AI', pattern: /\bopencv|computer\s*vision|machine\s*learning|ai\b/i, weight: 3 }
+    { name: 'OpenCV / AI', pattern: /\bopencv|computer\s*vision|machine\s*learning|\bai\b|generative\s*ai|llm\b/i, weight: 3 },
+    { name: 'QA / Testing', pattern: /\b(qa|quality\s*assurance|manual\s*testing|software\s*testing|selenium|postman|test\s*cases)\b/i, weight: 3 },
+    { name: 'Cloud / Linux', pattern: /\b(aws|azure|cloud|linux|devops|docker)\b/i, weight: 2 }
   ];
 
   let rawSkillScore = 0;
@@ -138,22 +216,24 @@ export function evaluateJobFit(job) {
     locationScore = 5;
   }
 
-  // 4. Role Relevance (Weight: 20)
+  // 4. Balanced Role Relevance across all 10 MCA IT & CS tracks (Weight: 20)
+  const nonTechExcluded = isNonTechnicalExclusion(job);
+  const category = classifyJobCategory(job);
   let roleScore = 0;
-  if (/\bjava\s*(full\s*stack|developer|software)\b/i.test(titleLower)) {
-    roleScore = 20;
-  } else if (/\b(spring\s*boot|backend\s*developer)\b/i.test(titleLower)) {
+
+  if (nonTechExcluded) {
+    roleScore = 0;
+    fresherEligible = false;
+  } else if (/\b(software\s*(developer|engineer|trainee)|associate\s*software|graduate\s*(software\s*)?(engineer\s*)?trainee|full\s*stack|java\s*(developer|engineer|backend|full\s*stack)|spring\s*boot|backend\s*(developer|engineer)|application\s*developer)\b/i.test(titleLower)) {
     roleScore = 19;
-  } else if (/\b(software\s*engineer|graduate\s*engineer\s*trainee|get|trainee)\b/i.test(titleLower)) {
+  } else if (/\b(python|django|flask|fastapi|frontend|front-end|react|javascript|web\s*(application\s*)?developer|ui\s*developer|ai\s*(developer|engineer|trainee)|machine\s*learning|ml\s*(engineer|intern|trainee))\b/i.test(titleLower)) {
     roleScore = 18;
-  } else if (/\b(full\s*stack|react\s*developer|web\s*developer)\b/i.test(titleLower)) {
+  } else if (/\b(data\s*(analyst|engineer)|sql\s*developer|database\s*developer|etl\s*developer|qa\s*(engineer|tester)|quality\s*assurance|software\s*(tester|test\s*engineer|testing)|manual\s*tester|automation\s*tester|selenium|test\s*engineer)\b/i.test(titleLower)) {
+    roleScore = 18;
+  } else if (/\b(devops|cloud\s*(engineer|support)|aws\s*trainee|azure\s*trainee|linux\s*support|sre|technical\s*support|it\s*support|application\s*support|software\s*support|product\s*support|implementation\s*engineer|service\s*desk|systems?\s*analyst|it\s*(trainee|analyst)|associate\s*technology|technical\s*associate|technology\s*analyst)\b/i.test(titleLower)) {
     roleScore = 17;
-  } else if (/\bpython(\s*developer)?\b/i.test(titleLower)) {
-    roleScore = 16;
-  } else if (/\b(ai\s*engineer|ml\s*engineer|junior\s*developer)\b/i.test(titleLower)) {
-    roleScore = 15;
-  } else if (/\b(developer|engineer|programmer)\b/i.test(titleLower)) {
-    roleScore = 10;
+  } else if (/\b(developer|engineer|programmer|analyst)\b/i.test(titleLower)) {
+    roleScore = 12;
   }
 
   // Calculate composite score
@@ -260,11 +340,19 @@ export function evaluateJobFit(job) {
   const explainableResult = generateExplainableMatch(job, partialEval, qualityResult);
   const evidenceBreakdown = calculateEvidenceBreakdown(job, partialEval, qualityResult, degreeEval);
 
+  const freshnessState = classifyJobFreshness(job);
+  const skillMatchScore = Math.min(100, Math.round((skillsScore / 30) * 100));
+
   return {
     score: (isExpired || degreeEval.isStrictlyIneligible) ? 0 : compositeScore,
+    skillMatchScore,
     rating: (isExpired || degreeEval.isStrictlyIneligible) ? 1 : rating,
     recommendation,
+    category,
     fresherEligible: (fresherEligible && !degreeEval.isStrictlyIneligible && !isExpired) ? 1 : 0,
+    fresherStatus: strictEval.status,
+    fresherReason: strictEval.reason,
+    freshnessState,
     degreeClassification: degreeEval.classification,
     degreeEligibilityStatus: degreeEval.eligibilityStatus,
     summaryReason,

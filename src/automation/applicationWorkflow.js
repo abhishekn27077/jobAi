@@ -303,7 +303,7 @@ export async function generateApplicationPackage(jobId) {
     applicant: {
       name: profile.personal?.fullName || profile.name || 'Abhishek N',
       email: profile.personal?.email || profile.email || 'abhishek27077@gmail.com',
-      phone: profile.personal?.phone || profile.phone || '+91-8792213854',
+      phone: profile.personal?.phone || profile.phone || '',
       location: profile.personal?.location || profile.location || 'Bangalore, Karnataka, India',
       degree: 'MCA (Master of Computer Applications)',
       gradYear: 2026,
