@@ -16,6 +16,7 @@
     "careeros:daily": "node src/cli.js daily",
     "careeros:linkedin": "node scripts/careerosLinkedinSync.mjs",
     "careeros:startups": "node scripts/careerosStartupsSync.mjs",
+    "careeros:apply": "node scripts/careerosApplySync.mjs",
     "careeros:all": "node scripts/careerosLinkedinSync.mjs && node scripts/careerosStartupsSync.mjs && node src/cli.js daily",
     "cleanup": "node src/utils/retentionManager.js",
     "test": "node --test tests/*.test.js"

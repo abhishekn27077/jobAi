@@ -19,6 +19,16 @@ import {
 import { generateInterviewDossier, saveInterviewSession } from '../interview/prepService.js';
 import { generateReferralMessage } from '../networking/referralAssistant.js';
 import {
+  getGmailCentreOverview,
+  prepareGmailApprovalQueue,
+  approveAndSendGmailItem,
+  suppressContact,
+  exportCompleteApplicationTrackerExcel,
+  runFullApplySync,
+  COMPLETE_TRACKER_XLSX,
+  COMPLETE_TRACKER_FILENAME
+} from '../automation/gmailApplicationCentre.js';
+import {
   getStartupRadarOverview,
   refreshStartupRadar,
   generateStartupRadarExcel,
@@ -3128,6 +3138,96 @@ export function startDashboardServer(portOrOptions = 3000, hostParam = '127.0.0.
         sendJson(200, { success: true, ...getLinkedInNetworkingOverview(db) });
       } catch (e) {
         sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    // ==========================================
+    // GMAIL APPLICATION CENTRE & COMPLETE EXCEL
+    // ==========================================
+    if (pathname === '/api/gmail-centre/overview' && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        sendJson(200, { success: true, ...getGmailCentreOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/gmail-centre/prepare' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const resPrepare = await prepareGmailApprovalQueue(db, {
+          limit: Number(body.limit || 15),
+          generatePdf: body.generatePdf !== false,
+          syncToGmailDrafts: Boolean(body.syncToGmailDrafts)
+        });
+        sendJson(200, { success: true, result: resPrepare, ...getGmailCentreOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/gmail-centre/run-full-sync' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const result = await runFullApplySync(db, {
+          generatePdf: body.generatePdf !== false,
+          syncToGmailDrafts: body.syncToGmailDrafts !== false
+        });
+        sendJson(200, { success: true, result, ...getGmailCentreOverview(db) });
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    const gmailApprove = pathname.match(/^\/api\/gmail-centre\/queue\/(\d+)\/approve-send$/);
+    if (gmailApprove && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const sent = await approveAndSendGmailItem(db, Number(gmailApprove[1]), {
+          userApproved: body.userApproved === true,
+          subject: body.subject ?? null,
+          body: body.body ?? null
+        });
+        sendJson(200, { success: true, sent, ...getGmailCentreOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/gmail-centre/suppress' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const db = getDatabase();
+        const resSup = suppressContact(db, body.email, body.reason || 'user_opt_out');
+        sendJson(200, { success: true, ...resSup, ...getGmailCentreOverview(db) });
+      } catch (e) {
+        sendJson(400, { success: false, error: e.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/complete-tracker/download' && req.method === 'GET') {
+      try {
+        const db = getDatabase();
+        await exportCompleteApplicationTrackerExcel(db);
+        const buf = fs.readFileSync(COMPLETE_TRACKER_XLSX);
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="${COMPLETE_TRACKER_FILENAME}"`,
+          'Content-Length': buf.length
+        });
+        res.end(buf);
+      } catch (e) {
+        sendJson(500, { success: false, error: e.message });
       }
       return;
     }

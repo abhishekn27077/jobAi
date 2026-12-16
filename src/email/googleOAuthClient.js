@@ -6,8 +6,24 @@ import { encryptTokenPayload, decryptTokenPayload, secureWipeFile } from './toke
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const ROOT_ENV_PATH = path.resolve(__dirname, '../../.env');
 const TOKEN_DIR = path.resolve(__dirname, '../../data/.oauth_tokens');
 const TOKEN_PATH = path.join(TOKEN_DIR, 'token.json');
+
+// Load D:\job\job\.env automatically if present (without overriding explicit shell env vars)
+try {
+  if (fs.existsSync(ROOT_ENV_PATH)) {
+    for (const line of fs.readFileSync(ROOT_ENV_PATH, 'utf8').split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const k = trimmed.slice(0, eq).trim();
+      const v = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+      if (k && process.env[k] === undefined) process.env[k] = v;
+    }
+  }
+} catch { /* non-fatal */ }
 
 // MINIMUM REQUIRED SCOPES: Readonly + Draft Compose + Calendar Events
 // Redundant and over-privileged scopes have been removed.
@@ -356,28 +372,73 @@ export function getOAuthStatus() {
   };
 }
 
-export async function createGmailDraft({ to, subject, body }) {
+export function buildRawMimeEmail({ to, subject, body, attachmentPaths = [] }) {
+  const cleanTo = String(to || '').trim();
+  if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+    throw new Error('Invalid recipient email address.');
+  }
+  const utf8Subject = `=?utf-8?B?${Buffer.from(String(subject || '')).toString('base64')}?=`;
+  const validAttachments = (attachmentPaths || []).filter((p) => p && fs.existsSync(p));
+
+  let rawMessage = '';
+  if (validAttachments.length === 0) {
+    rawMessage = [
+      `To: ${cleanTo}`,
+      'Content-Type: text/plain; charset=utf-8',
+      'MIME-Version: 1.0',
+      `Subject: ${utf8Subject}`,
+      '',
+      String(body || '')
+    ].join('\r\n');
+  } else {
+    const boundary = `careeros_boundary_${crypto.randomBytes(8).toString('hex')}`;
+    const parts = [
+      `To: ${cleanTo}`,
+      'MIME-Version: 1.0',
+      `Subject: ${utf8Subject}`,
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="utf-8"',
+      'Content-Transfer-Encoding: 7bit',
+      '',
+      String(body || ''),
+    ];
+
+    for (const filePath of validAttachments) {
+      const fileName = path.basename(filePath).replace(/["\r\n]/g, '');
+      const ext = path.extname(fileName).toLowerCase();
+      const mimeType = ext === '.pdf'
+        ? 'application/pdf'
+        : (ext === '.docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/octet-stream');
+      const b64 = fs.readFileSync(filePath).toString('base64').match(/.{1,76}/g)?.join('\r\n') || '';
+      parts.push(
+        `--${boundary}`,
+        `Content-Type: ${mimeType}; name="${fileName}"`,
+        'Content-Transfer-Encoding: base64',
+        `Content-Disposition: attachment; filename="${fileName}"`,
+        '',
+        b64
+      );
+    }
+    parts.push(`--${boundary}--`);
+    rawMessage = parts.join('\r\n');
+  }
+
+  return Buffer.from(rawMessage)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+export async function createGmailDraft({ to, subject, body, attachmentPaths = [] }) {
   const accessToken = await getValidAccessToken();
   if (!accessToken) {
     throw new Error('Gmail is not authenticated or token expired. Please connect your Google account in Settings.');
   }
 
-  const utf8Subject = `=?utf-8?B?${Buffer.from(subject).toString('base64')}?=`;
-  const messageParts = [
-    `To: ${to}`,
-    'Content-Type: text/plain; charset=utf-8',
-    'MIME-Version: 1.0',
-    `Subject: ${utf8Subject}`,
-    '',
-    body
-  ];
-  const message = messageParts.join('\r\n');
-  const encodedMessage = Buffer.from(message)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-
+  const encodedMessage = buildRawMimeEmail({ to, subject, body, attachmentPaths });
   const resp = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts', {
     method: 'POST',
     headers: {
@@ -393,6 +454,43 @@ export async function createGmailDraft({ to, subject, body }) {
     throw new Error(`Failed to create Gmail draft: HTTP ${resp.status}`);
   }
 
-  const result = await resp.json();
-  return result;
+  return await resp.json();
+}
+
+export async function sendGmailMessage({ to, subject, body, draftId = null, attachmentPaths = [], userApproved = false }) {
+  if (userApproved !== true) {
+    throw new Error('Human approval required: userApproved must be true before sending any Gmail message.');
+  }
+  const accessToken = await getValidAccessToken();
+  if (!accessToken) {
+    throw new Error('Gmail is not authenticated or token expired. Please connect your Google account in Settings.');
+  }
+
+  if (draftId && (!attachmentPaths || attachmentPaths.length === 0)) {
+    const resp = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/drafts/send', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ id: draftId })
+    });
+    if (resp.ok) return await resp.json();
+  }
+
+  const encodedMessage = buildRawMimeEmail({ to, subject, body, attachmentPaths });
+  const resp = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ raw: encodedMessage })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`Failed to send Gmail message: HTTP ${resp.status}`);
+  }
+
+  return await resp.json();
 }

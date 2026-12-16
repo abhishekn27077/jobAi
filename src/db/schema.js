@@ -955,6 +955,60 @@ function initSchema(db) {
       CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_loc ON startup_radar_jobs(location);
       CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_tier ON startup_radar_jobs(priority_tier);
       CREATE INDEX IF NOT EXISTS idx_startup_radar_jobs_saved ON startup_radar_jobs(saved);
+
+      -- Phase 33: Gmail Application Centre, Suppression List, and Daily 10 AM Scheduler
+      CREATE TABLE IF NOT EXISTS gmail_application_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        canonical_key TEXT NOT NULL UNIQUE,
+        job_id INTEGER,
+        application_id INTEGER,
+        contact_id INTEGER,
+        company TEXT NOT NULL,
+        job_title TEXT NOT NULL,
+        recipient_name TEXT DEFAULT '',
+        recipient_email TEXT DEFAULT '',
+        recipient_source TEXT DEFAULT '',
+        email_verified INTEGER DEFAULT 0,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        resume_pdf_path TEXT DEFAULT '',
+        cover_letter_path TEXT DEFAULT '',
+        resume_version_id INTEGER,
+        gmail_draft_id TEXT DEFAULT '',
+        gmail_message_id TEXT DEFAULT '',
+        gmail_thread_id TEXT DEFAULT '',
+        queue_type TEXT DEFAULT 'application',
+        status TEXT DEFAULT 'draft_ready',
+        approved_at TEXT DEFAULT '',
+        sent_at TEXT DEFAULT '',
+        reply_detected_at TEXT DEFAULT '',
+        reply_classification TEXT DEFAULT '',
+        error_message TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS contact_suppression_list (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email_or_url TEXT NOT NULL UNIQUE,
+        reason TEXT DEFAULT 'user_opt_out',
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS daily_automation_config (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        schedule_time_ist TEXT DEFAULT '10:00',
+        daily_send_limit INTEGER DEFAULT 15,
+        scheduler_installed INTEGER DEFAULT 0,
+        last_run_at TEXT DEFAULT '',
+        last_run_status TEXT DEFAULT '',
+        next_run_ist TEXT DEFAULT '',
+        updated_at TEXT DEFAULT (datetime('now'))
+      );
+
+      INSERT OR IGNORE INTO daily_automation_config (id, schedule_time_ist, daily_send_limit) VALUES (1, '10:00', 15);
+      CREATE INDEX IF NOT EXISTS idx_gmail_queue_status ON gmail_application_queue(status);
+      CREATE INDEX IF NOT EXISTS idx_gmail_queue_email ON gmail_application_queue(recipient_email);
     `);
   } catch {
     // Safe fallback

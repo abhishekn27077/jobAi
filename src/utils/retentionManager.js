@@ -12,6 +12,7 @@ const PROTECTED_DIGEST_FILES = new Set([
   'CareerOS_Master_Job_Tracker.xlsx',
   'CareerOS_My_Job_Shortlist.xlsx',
   'CareerOS_Startup_Opportunity_Radar.xlsx',
+  'CareerOS_Complete_Application_Tracker.xlsx',
   'Bengaluru_Networking_Pilot_2026.xlsx',
 ]);
 

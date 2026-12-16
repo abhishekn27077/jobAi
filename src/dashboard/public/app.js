@@ -1845,6 +1845,9 @@ window.switchWorkspaceView = function (viewId, updateHash = true) {
   } else if (viewId === 'contacts') {
     loadAndRenderContactsView();
   } else if (viewId === 'comms') {
+    if (typeof loadAndRenderGmailCentreView === 'function') {
+      loadAndRenderGmailCentreView();
+    }
     loadAndRenderCommsView();
   } else if (viewId === 'intelligence') {
     loadAndRenderIntelligenceView();
